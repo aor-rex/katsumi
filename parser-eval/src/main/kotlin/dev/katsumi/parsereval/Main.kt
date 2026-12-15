@@ -105,6 +105,11 @@ fun main(args: Array<String>) {
                 result.title.length
                 result.season
                 result.episode
+                // parsed twice: identical output required (determinism, AC-5.3)
+                val again = parser.parsePath(input)
+                if (again != result && robustnessFailures.size < 20) {
+                    robustnessFailures += "$label non-deterministic parse"
+                }
             } catch (t: Throwable) {
                 if (robustnessFailures.size < 20) {
                     robustnessFailures += "$label threw ${t::class.java.simpleName}: ${t.message}"
