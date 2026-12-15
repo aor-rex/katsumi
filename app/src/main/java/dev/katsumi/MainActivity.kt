@@ -1,6 +1,10 @@
 package dev.katsumi
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -18,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.katsumi.data.MediaFile
 import dev.katsumi.ui.LibraryViewModel
@@ -38,8 +43,29 @@ private enum class SettingsPage { List, Library, About }
 class MainActivity : ComponentActivity() {
     private val vm: LibraryViewModel by viewModels()
 
+    private val debuggable: Boolean by lazy {
+        (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    }
+
+    private val rescanReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            vm.rescan()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (debuggable) {
+            // Debug-only seed hook: adb shell am start -n dev.katsumi/.MainActivity \
+            //   --es dev.katsumi.extra.FOLDER /sdcard/Download/Anime
+            intent?.getStringExtra(EXTRA_FOLDER)?.takeIf { it.isNotBlank() }?.let { vm.setDebugFolder(it) }
+            ContextCompat.registerReceiver(
+                this,
+                rescanReceiver,
+                IntentFilter(ACTION_RESCAN),
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+        }
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 var tab by remember { mutableIntStateOf(0) }
@@ -62,12 +88,38 @@ class MainActivity : ComponentActivity() {
                             0 -> LibraryScreen(vm)
                             1 -> PlaceholderScreen("Nothing in progress yet")
                             2 -> PlaceholderScreen("Review queue is empty")
-                            3 -> SettingsScreen(vm)
+                            3 -> SettingsScreen(vm, debuggable)
                         }
                     }
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (debuggable) {
+            intent.getStringExtra(EXTRA_FOLDER)?.takeIf { it.isNotBlank() }?.let { vm.setDebugFolder(it) }
+        }
+    }
+
+    override fun onDestroy() {
+        if (debuggable) {
+            try {
+                unregisterReceiver(rescanReceiver)
+            } catch (_: Exception) {
+            }
+        }
+        super.onDestroy()
+    }
+
+    companion object {
+        /** Debug-only: filesystem folder path to scan instead of the SAF picker. */
+        const val EXTRA_FOLDER = "dev.katsumi.extra.FOLDER"
+
+        /** Debug-only: broadcast this action to re-run the current scan. */
+        const val ACTION_RESCAN = "dev.katsumi.RESCAN"
     }
 }
 
@@ -106,6 +158,11 @@ private fun FileRow(f: MediaFile) {
     ElevatedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
             Text(f.name, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                "S${f.parsed.season}E${f.parsed.episode} · " +
+                    "${f.parsed.resolution ?: "—"} · ${f.parsed.group ?: "—"} · ${f.parsed.title}",
+                style = MaterialTheme.typography.bodySmall,
+            )
             if (f.breadcrumbs.isNotEmpty()) {
                 Text(f.breadcrumbs, style = MaterialTheme.typography.bodySmall)
             }
@@ -117,11 +174,11 @@ private fun appVersion(ctx: Context): String =
     runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "unknown"
 
 @Composable
-private fun SettingsScreen(vm: LibraryViewModel) {
+private fun SettingsScreen(vm: LibraryViewModel, debuggable: Boolean) {
     var page by remember { mutableStateOf(SettingsPage.List) }
     when (page) {
         SettingsPage.List -> SettingsList(onOpen = { page = it })
-        SettingsPage.Library -> SettingsLibraryPage(vm, onBack = { page = SettingsPage.List })
+        SettingsPage.Library -> SettingsLibraryPage(vm, debuggable, onBack = { page = SettingsPage.List })
         SettingsPage.About -> SettingsAboutPage(onBack = { page = SettingsPage.List })
     }
 }
@@ -178,7 +235,7 @@ private fun PageHeader(title: String, onBack: () -> Unit) {
 }
 
 @Composable
-private fun SettingsLibraryPage(vm: LibraryViewModel, onBack: () -> Unit) {
+private fun SettingsLibraryPage(vm: LibraryViewModel, debuggable: Boolean, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val folder by vm.folderUri.collectAsStateWithLifecycle()
     val state by vm.scan.collectAsStateWithLifecycle()
@@ -192,7 +249,7 @@ private fun SettingsLibraryPage(vm: LibraryViewModel, onBack: () -> Unit) {
             Text(folder?.toString() ?: "none picked", style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { picker.launch(null) }) { Text("Change folder") }
-                OutlinedButton(onClick = { vm.rescan() }, enabled = folder != null) { Text("Rescan") }
+                OutlinedButton(onClick = { vm.rescan() }, enabled = folder != null || debuggable) { Text("Rescan") }
             }
             val count = (state as? ScanState.Done)?.files?.size
             if (count != null) Text("$count video files indexed")
