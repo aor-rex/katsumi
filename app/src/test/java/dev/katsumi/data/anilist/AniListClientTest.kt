@@ -7,6 +7,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -17,6 +18,7 @@ class AniListClientTest {
 
     private fun client(
         headers: io.ktor.http.Headers = jsonHeaders,
+        throttle: Throttle = Throttle(limit = 90, windowMs = 60_000L),
         onRequest: (body: String) -> Pair<String, HttpStatusCode> = { "" to HttpStatusCode.OK },
     ): AniListClient {
         val engine = MockEngine { request ->
@@ -27,7 +29,7 @@ class AniListClientTest {
         val http = HttpClient(engine) { expectSuccess = false }
         return AniListClient(
             http = http,
-            throttle = Throttle(limit = 90, windowMs = 60_000L),
+            throttle = throttle,
         )
     }
 
@@ -99,5 +101,28 @@ class AniListClientTest {
         val result = client.search("nothing")
         assertTrue(result is ApiResult.Success)
         assertTrue((result as ApiResult.Success).value.isEmpty())
+    }
+
+    @Test
+    fun B5_errorResponsesStillCountAgainstTheThrottleBudget() = runTest {
+        val throttle = Throttle(
+            limit = 2,
+            windowMs = 60_000L,
+            clock = { testScheduler.currentTime },
+            sleeper = { delay(it) },
+        )
+        val client = client(throttle = throttle) { "upstream boom" to HttpStatusCode.InternalServerError }
+
+        val first = client.search("one")
+        val second = client.search("two")
+        assertEquals(0L, testScheduler.currentTime)
+        val third = client.search("three")
+        // Two failed requests consumed the whole window; #3 waited 60s of virtual time.
+        assertEquals(60_000L, testScheduler.currentTime)
+
+        listOf(first, second, third).forEach { result ->
+            assertTrue(result is ApiResult.Failure)
+            assertEquals(500, ((result as ApiResult.Failure).error as AniListError.Http).code)
+        }
     }
 }

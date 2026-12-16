@@ -2,9 +2,17 @@ package dev.katsumi.data.match
 
 import dev.katsumi.data.anilist.AniListTracker
 import dev.katsumi.data.anilist.ApiResult
+import dev.katsumi.data.db.EpisodeEntity
+import dev.katsumi.data.db.FileMappingEntity
 import dev.katsumi.data.db.LibraryDao
 import dev.katsumi.data.db.MatchOverrideEntity
+import dev.katsumi.data.db.ShowEntity
 import dev.katsumi.parser.ParsedMedia
+
+/** Lookup seam so the match pipeline can be tested without Room. */
+interface OverrideSource {
+    suspend fun lookup(fileName: String): Long?
+}
 
 /**
  * Persistent filename-pattern -> mediaId overrides in Room.
@@ -14,7 +22,7 @@ import dev.katsumi.parser.ParsedMedia
 class OverrideStore(
     private val dao: LibraryDao,
     private val clock: () -> Long = System::currentTimeMillis,
-) {
+) : OverrideSource {
     suspend fun save(fileName: String, mediaId: Long) {
         dao.insertOverride(
             MatchOverrideEntity(
@@ -25,7 +33,7 @@ class OverrideStore(
         )
     }
 
-    suspend fun lookup(fileName: String): Long? =
+    override suspend fun lookup(fileName: String): Long? =
         dao.overrideFor(OverridePatterns.fromFileName(fileName))?.mediaId
 
     suspend fun remove(fileName: String) {
@@ -39,7 +47,7 @@ class OverrideStore(
  * on AniList and passed to [Matcher].
  */
 class MatchResolver(
-    private val overrides: OverrideStore,
+    private val overrides: OverrideSource,
     private val tracker: AniListTracker,
     private val matcher: Matcher = Matcher(),
 ) {
@@ -57,5 +65,60 @@ class MatchResolver(
             is ApiResult.Failure ->
                 MatchOutcome.Review(parsed.title, emptyList(), MatchOutcome.Review.Reason.SEARCH_FAILED)
         }
+    }
+}
+
+/**
+ * Persists the result of scanning one file: always the FileMapping (pending
+ * when unmatched, so the file is never dropped from the library), plus the Show
+ * and Episode rows when the match carried AniList metadata. Re-importing the
+ * same URI replaces its mapping instead of duplicating it.
+ */
+class ScanImporter(
+    private val dao: LibraryDao,
+    private val resolver: MatchResolver,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    suspend fun import(uri: String, fileName: String, parsed: ParsedMedia): MatchOutcome {
+        val outcome = resolver.resolve(fileName, parsed)
+        val now = clock()
+        val mediaId: Long?
+        val viaOverride: Boolean
+        when (outcome) {
+            is MatchOutcome.AutoMatched -> {
+                mediaId = outcome.mediaId
+                viaOverride = outcome.viaOverride
+                val media = outcome.media
+                dao.upsertShow(
+                    ShowEntity(
+                        mediaId = outcome.mediaId,
+                        title = media?.title?.preferred() ?: parsed.title,
+                        coverUrl = media?.coverImage?.large,
+                        coverColor = media?.coverImage?.colorLong(),
+                        format = media?.format,
+                        episodes = media?.episodes,
+                        updatedAt = now,
+                    ),
+                )
+                dao.upsertEpisodes(listOf(EpisodeEntity(mediaId = outcome.mediaId, number = outcome.episode)))
+            }
+            is MatchOutcome.Review -> {
+                mediaId = null
+                viaOverride = false
+            }
+        }
+        dao.upsertMapping(
+            FileMappingEntity(
+                fileUri = uri,
+                fileName = fileName,
+                parsedTitle = parsed.title,
+                season = parsed.season,
+                episode = parsed.episode,
+                mediaId = mediaId,
+                viaOverride = viaOverride,
+                updatedAt = now,
+            ),
+        )
+        return outcome
     }
 }

@@ -21,12 +21,19 @@ interface LibraryDao {
     @Query("SELECT COUNT(*) FROM shows")
     suspend fun showCount(): Int
 
+    /** Cascades to this show's episodes (ForeignKey CASCADE). */
+    @Query("DELETE FROM shows WHERE mediaId = :mediaId")
+    suspend fun deleteShow(mediaId: Long): Int
+
     // Episodes
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertEpisodes(episodes: List<EpisodeEntity>)
 
     @Query("SELECT * FROM episodes WHERE mediaId = :mediaId ORDER BY number")
     suspend fun episodesFor(mediaId: Long): List<EpisodeEntity>
+
+    @Query("SELECT COUNT(*) FROM episodes WHERE mediaId = :mediaId")
+    suspend fun episodeCount(mediaId: Long): Int
 
     @Query("SELECT * FROM episodes WHERE mediaId = :mediaId ORDER BY number")
     fun observeEpisodes(mediaId: Long): Flow<List<EpisodeEntity>>
