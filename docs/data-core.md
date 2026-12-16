@@ -55,7 +55,7 @@ DAO round-trip tests run on in-memory Room under Robolectric SDK 33 — no emula
 ## Test dependencies added to `:app` (Wave 1)
 
 `testImplementation`: `junit:4.13.2`, `kotlinx-coroutines-test:1.10.2`, `ktor-client-mock:3.3.3`, `room-testing:2.8.5` (transitive Room test artifact), `robolectric:4.18.1`, `androidx.test:core:1.6.1`.
-`implementation`: `room-runtime`, `room-ktx:2.8.5`, `ktor-client-core`, `ktor-client-okhttp`, `kotlinx-serialization-json:1.9.0`; `ksp`: `room-compiler:2.8.5`. No new plugins.
+`implementation`: `room-runtime`, `room-ktx:2.8.5`, `ktor-client-core`, `ktor-client-okhttp`, `kotlinx-serialization-json:1.9.0`; `ksp`: `room-compiler:2.8.5`. Plugins added in this branch: `kotlin-serialization` (org.jetbrains.kotlin.plugin.serialization, for `@Serializable` AniList DTOs) and `ksp` (com.google.devtools.ksp 2.2.21-2.0.5, for the Room compiler); both applied in `:app` and declared `apply false` at the root.
 
 ## Test map (QA rows)
 
