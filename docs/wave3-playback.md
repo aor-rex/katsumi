@@ -47,7 +47,7 @@ Source of truth for behaviour: `docs/spec.md` (Player). QA gate plan:
     `[0, duration]`;
   - vertical swipe: left half of the screen = brightness, right half = volume, both clamp
     0..1 (applied as a dim overlay and mpv `brightness`/`volume`);
-  - hold (~350 ms) → speed 2.0 (`holdSpeedActive`), release restores the prior speed;
+  - hold (system long-press timeout, `ViewConfiguration.longPressTimeoutMillis`, typically ~500 ms) → speed 2.0 (`holdSpeedActive`), release restores the prior speed;
     `release()` resets the hold state to 1.0.
 - **Lifecycle**: audio focus (`AUDIOFOCUS_GAIN`, movie attributes; loss/transient loss
   pauses), pause on background (`onStop` → `onBackground()` pauses + persists immediately),

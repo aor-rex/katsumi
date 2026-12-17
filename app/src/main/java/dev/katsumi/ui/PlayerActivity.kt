@@ -489,7 +489,8 @@ private fun PlayerScreen(
  *  - tap: toggle controls (delayed 260 ms so a double tap does not flash them)
  *  - double tap: left third -10 s, right third +10 s, middle nothing
  *  - vertical swipe: left half brightness, right half volume
- *  - hold ~350 ms: 2x speed until release (restores prior speed)
+ *  - hold: 2x speed until release (restores prior speed); threshold is the system
+ *    long-press timeout (ViewConfiguration.longPressTimeoutMillis, typically ~500 ms)
  */
 private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.playerGestures(controller: PlayerController) {
     kotlinx.coroutines.coroutineScope {
