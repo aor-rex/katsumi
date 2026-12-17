@@ -1,0 +1,87 @@
+package dev.katsumi.data.db
+
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.PrimaryKey
+
+/** A matched show (AniList media). Keyed by AniList media id. */
+@Entity(tableName = "shows")
+data class ShowEntity(
+    @PrimaryKey val mediaId: Long,
+    val title: String,
+    val coverUrl: String? = null,
+    val coverColor: Long? = null,
+    val format: String? = null,
+    val episodes: Int? = null,
+    val updatedAt: Long = 0L,
+)
+
+/** One episode of a show. Movies use a single episode numbered 1. */
+@Entity(
+    tableName = "episodes",
+    primaryKeys = ["mediaId", "number"],
+    foreignKeys = [
+        ForeignKey(
+            entity = ShowEntity::class,
+            parentColumns = ["mediaId"],
+            childColumns = ["mediaId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index(value = ["mediaId"])],
+)
+data class EpisodeEntity(
+    val mediaId: Long,
+    val number: Int,
+    val title: String? = null,
+)
+
+/** Maps one scanned file to its parse result and (when matched) the show it belongs to. */
+@Entity(tableName = "file_mappings", indices = [Index(value = ["fileUri"], unique = true)])
+data class FileMappingEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val fileUri: String,
+    val fileName: String,
+    val parsedTitle: String,
+    val season: Int,
+    val episode: Int,
+    val mediaId: Long? = null,
+    val viaOverride: Boolean = false,
+    val updatedAt: Long = 0L,
+)
+
+/** A user's manual match: normalised filename pattern -> AniList media id. */
+@Entity(tableName = "match_overrides", indices = [Index(value = ["pattern"], unique = true)])
+data class MatchOverrideEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val pattern: String,
+    val mediaId: Long,
+    val createdAt: Long = 0L,
+)
+
+/** Playback progress for one episode. */
+@Entity(tableName = "progress", primaryKeys = ["mediaId", "episode"])
+data class ProgressEntity(
+    val mediaId: Long,
+    val episode: Int,
+    val positionMs: Long,
+    val durationMs: Long,
+    val watched: Boolean = false,
+    val updatedAt: Long = 0L,
+)
+
+/**
+ * Pending AniList mutation. Idempotent by (mediaId, episode): a newer write
+ * replaces the older row (last-write-wins).
+ */
+@Entity(tableName = "outbox", indices = [Index(value = ["mediaId", "episode"], unique = true)])
+data class OutboxEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val mediaId: Long,
+    val episode: Int,
+    val status: String = "CURRENT",
+    val progress: Int = 0,
+    val updatedAt: Long = 0L,
+    val attempts: Int = 0,
+)
