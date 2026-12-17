@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -448,6 +449,7 @@ fun ShowDetailScreen(controller: ShowDetailController, onBack: () -> Unit) {
     val state by controller.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
     Box(Modifier.fillMaxSize()) {
         when (val s = state) {
             ShowDetailUiState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -460,9 +462,23 @@ fun ShowDetailScreen(controller: ShowDetailController, onBack: () -> Unit) {
             is ShowDetailUiState.Loaded -> ShowDetailContent(
                 detail = s.detail,
                 onBack = onBack,
-                onContinue = {
-                    scope.launch {
-                        snackbar.showSnackbar("Playback opens here with the player update")
+                onPlay = { row ->
+                    val fileUri = row.fileUri
+                    if (fileUri != null) {
+                        ctx.startActivity(
+                            PlayerActivity.intent(
+                                ctx,
+                                mediaId = s.detail.mediaId,
+                                episode = row.number,
+                                fileUri = fileUri,
+                                showTitle = s.detail.title,
+                                episodeTitle = row.title,
+                            ),
+                        )
+                    } else {
+                        scope.launch {
+                            snackbar.showSnackbar("No file mapped to EP ${row.number} yet")
+                        }
                     }
                 },
                 onRematch = {
@@ -492,7 +508,7 @@ private fun BackRow(onBack: () -> Unit) {
 private fun ShowDetailContent(
     detail: ShowDetail,
     onBack: () -> Unit,
-    onContinue: () -> Unit,
+    onPlay: (EpisodeRow) -> Unit,
     onRematch: () -> Unit,
 ) {
     LazyColumn(Modifier.fillMaxSize()) {
@@ -538,7 +554,7 @@ private fun ShowDetailContent(
             ) {
                 val next = detail.nextEpisode
                 Button(
-                    onClick = onContinue,
+                    onClick = { next?.let(onPlay) },
                     enabled = next != null,
                     modifier = Modifier.weight(1f),
                 ) {
@@ -550,18 +566,19 @@ private fun ShowDetailContent(
             }
         }
         items(detail.episodes, key = { it.number }) { row ->
-            EpisodeItem(row)
+            EpisodeItem(row = row, onClick = { onPlay(row) })
         }
         item { Spacer(Modifier.height(24.dp)) }
     }
 }
 
 @Composable
-private fun EpisodeItem(row: EpisodeRow) {
+private fun EpisodeItem(row: EpisodeRow, onClick: () -> Unit) {
     ElevatedCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 5.dp),
+            .padding(horizontal = 20.dp, vertical = 5.dp)
+            .clickable(enabled = row.fileUri != null, onClick = onClick),
     ) {
         Row(
             Modifier.fillMaxWidth().padding(12.dp),
@@ -633,7 +650,23 @@ fun ContinueScreen(vm: LibraryViewModel) {
             )
             is ContinueUiState.Item -> {
                 val item = s.item
-                ElevatedCard(Modifier.fillMaxWidth()) {
+                val ctx = LocalContext.current
+                ElevatedCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = item.fileUri != null) {
+                            val fileUri = item.fileUri ?: return@clickable
+                            ctx.startActivity(
+                                PlayerActivity.intent(
+                                    ctx,
+                                    mediaId = item.mediaId,
+                                    episode = item.episode,
+                                    fileUri = fileUri,
+                                    showTitle = item.showTitle,
+                                ),
+                            )
+                        },
+                ) {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             Modifier
@@ -656,7 +689,7 @@ fun ContinueScreen(vm: LibraryViewModel) {
                     }
                 }
                 Text(
-                    "Playback opens here with the player update.",
+                    if (item.fileUri != null) "Tap to resume in the player." else "No file mapped to this episode yet.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

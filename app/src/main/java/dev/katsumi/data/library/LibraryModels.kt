@@ -102,6 +102,7 @@ data class ContinueItem(
     val coverUrl: String? = null,
     val coverColor: Long? = null,
     val fileName: String? = null,
+    val fileUri: String? = null,
     val updatedAt: Long = 0L,
 )
 
