@@ -42,6 +42,7 @@ class SettingsRepository(private val ctx: Context) {
     val debugFolderPath: Flow<String?> = data.map { it[DEBUG_FOLDER_PATH] }
 
     val anilistToken: Flow<String?> = data.map { it[ANILIST_TOKEN] }
+    val anilistViewerId: Flow<Long?> = data.map { it[ANILIST_VIEWER_ID] }
     val anilistViewerName: Flow<String?> = data.map { it[ANILIST_VIEWER_NAME] }
     val anilistListSeeded: Flow<Boolean> = data.map { it[ANILIST_LIST_SEEDED] ?: false }
 

@@ -37,7 +37,7 @@ class AniListClient(
     private val http: HttpClient = defaultHttpClient(),
     private val endpoint: String = DEFAULT_ENDPOINT,
     private val throttle: Throttle = Throttle(),
-) : AniListTracker, AniListSyncApi {
+) : AniListTracker, AniListSyncApi, AniListDetailApi {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false }
 
@@ -68,6 +68,15 @@ class AniListClient(
             val collection = json.decodeFromJsonElement(ListData.serializer(), data).MediaListCollection
             val entries = collection?.lists?.flatMap { it.entries ?: emptyList() } ?: emptyList()
             ApiResult.Success(entries)
+        }
+    }
+
+    override suspend fun mediaDetail(mediaId: Long): ApiResult<AniListMediaDetail> {
+        val variables = buildJsonObject { put("id", JsonPrimitive(mediaId)) }
+        return post(DETAIL_QUERY, variables, token = null) { data ->
+            val media = json.decodeFromJsonElement(DetailData.serializer(), data).Media
+            if (media == null) ApiResult.Failure(AniListError.Parse("missing Media"))
+            else ApiResult.Success(media)
         }
     }
 
@@ -166,6 +175,9 @@ class AniListClient(
     private data class MediaListGroupPayload(val entries: List<AniListListEntry>? = null)
 
     @Serializable
+    private data class DetailData(val Media: AniListMediaDetail? = null)
+
+    @Serializable
     private data class SaveData(val SaveMediaListEntry: SavedEntry? = null)
 
     @Serializable
@@ -183,7 +195,11 @@ class AniListClient(
 
         private const val LIST_QUERY =
             "query (\$userId: Int) { MediaListCollection(userId: \$userId, type: ANIME) { lists { entries { " +
-                "mediaId status progress media { id title { romaji english native userPreferred } format episodes seasonYear coverImage { large color } } } } } }"
+                "mediaId status progress updatedAt media { id title { romaji english native userPreferred } format episodes seasonYear coverImage { large color } } } } } }"
+
+        private const val DETAIL_QUERY =
+            "query (\$id: Int) { Media(id: \$id) { id description(asHtml: false) genres meanScore status episodes " +
+                "studios(isMain: true) { nodes { name } } } }"
 
         private const val SAVE_MUTATION =
             "mutation (\$mediaId: Int, \$progress: Int, \$status: MediaListStatus) { " +

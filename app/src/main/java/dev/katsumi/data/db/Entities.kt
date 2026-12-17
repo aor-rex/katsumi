@@ -17,6 +17,19 @@ data class ShowEntity(
     val updatedAt: Long = 0L,
     /** AniList seasonYear, shown as "2023" on the show detail header. */
     val seasonYear: Int? = null,
+    // ---- Wave 5: AniList details cache (all null until the first successful fetch) ----
+    /** Plain-text synopsis (HTML stripped, trimmed). */
+    val synopsis: String? = null,
+    /** Comma-separated genre names, e.g. "Adventure,Drama,Fantasy". */
+    val genres: String? = null,
+    /** AniList meanScore 0..100; hidden in the UI when 0/null. */
+    val score: Int? = null,
+    /** AniList media status: RELEASING / FINISHED / NOT_YET_RELEASED / CANCELLED / HIATUS. */
+    val airingStatus: String? = null,
+    /** Main studio name. */
+    val studio: String? = null,
+    /** Epoch ms of the last successful detail fetch; null = never fetched. */
+    val detailFetchedAt: Long? = null,
 )
 
 /** One episode of a show. Movies use a single episode numbered 1. */

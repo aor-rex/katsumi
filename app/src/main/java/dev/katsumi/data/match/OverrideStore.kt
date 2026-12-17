@@ -7,6 +7,7 @@ import dev.katsumi.data.db.FileMappingEntity
 import dev.katsumi.data.db.LibraryDao
 import dev.katsumi.data.db.MatchOverrideEntity
 import dev.katsumi.data.db.ShowEntity
+import dev.katsumi.data.db.upsertShowPreservingDetails
 import dev.katsumi.data.library.ReviewCandidateCodec
 import dev.katsumi.data.library.toMatchCandidate
 import dev.katsumi.parser.ParsedMedia
@@ -96,7 +97,7 @@ class ScanImporter(
                 confidence = outcome.confidence
                 val media = outcome.media
                 if (media != null) {
-                    dao.upsertShow(
+                    dao.upsertShowPreservingDetails(
                         ShowEntity(
                             mediaId = outcome.mediaId,
                             title = media.title.preferred() ?: parsed.title,
@@ -111,7 +112,7 @@ class ScanImporter(
                 } else if (dao.getShow(outcome.mediaId) == null) {
                     // Override hit without AniList metadata: keep any show row that
                     // already exists (it may carry cover/episode data), else stub one.
-                    dao.upsertShow(ShowEntity(mediaId = outcome.mediaId, title = parsed.title, updatedAt = now))
+                    dao.upsertShowPreservingDetails(ShowEntity(mediaId = outcome.mediaId, title = parsed.title, updatedAt = now))
                 }
                 dao.upsertEpisodes(listOf(EpisodeEntity(mediaId = outcome.mediaId, number = outcome.episode)))
             }

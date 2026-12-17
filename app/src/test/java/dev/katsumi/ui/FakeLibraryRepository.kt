@@ -27,6 +27,8 @@ class FakeLibraryRepository : LibraryRepository {
     val searchQueries = mutableListOf<String>()
     val saved = mutableListOf<SavedOverride>()
     val imported = mutableListOf<List<ScannedFile>>()
+    val staleDetailRefreshes = mutableListOf<Long>()
+    val detailRefreshes = mutableListOf<Long>()
 
     data class SavedOverride(val fileUri: String, val mediaId: Long, val candidate: MatchCandidate?)
 
@@ -55,5 +57,13 @@ class FakeLibraryRepository : LibraryRepository {
 
     override suspend fun importScan(files: List<ScannedFile>) {
         imported += files
+    }
+
+    override suspend fun refreshDetailsIfStale(mediaId: Long) {
+        staleDetailRefreshes += mediaId
+    }
+
+    override suspend fun refreshDetails(mediaId: Long) {
+        detailRefreshes += mediaId
     }
 }

@@ -12,7 +12,14 @@ data class AniListListEntry(
     val status: String? = null,
     val progress: Int = 0,
     val media: AniListMedia? = null,
+    /** AniList MediaList.updatedAt, Unix seconds; null when the client did not read it. */
+    val updatedAt: Long? = null,
 )
+
+/** Show detail fetch (Wave 5): unauthenticated Media(id) query. */
+interface AniListDetailApi {
+    suspend fun mediaDetail(mediaId: Long): ApiResult<AniListMediaDetail>
+}
 
 /**
  * Authenticated AniList operations (Wave 4): viewer lookup, first-login list

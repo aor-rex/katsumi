@@ -46,6 +46,22 @@ object UiFormat {
             if (detail.totalEpisodes > 0) "NOT STARTED · EP 0/${detail.totalEpisodes}" else "NOT STARTED"
     }
 
+    /** Wave 5: AniList score as percent (`84%`); null/0 means unscored and is hidden. */
+    fun scoreLabel(score: Int?): String? = score?.takeIf { it > 0 }?.let { "$it%" }
+
+    /** Wave 5: airing status (`RELEASING`, `FINISHED`, …), or null when absent. */
+    fun airingLabel(status: String?): String? = status?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** Wave 5: genre list as `Adventure · Drama`, or null when empty. */
+    fun genresLabel(genres: List<String>): String? =
+        genres.map { it.trim() }.filter { it.isNotEmpty() }.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+
+    /** Wave 5: one facts line, e.g. `84% · Madhouse · RELEASING`; null when nothing is cached. */
+    fun detailFacts(detail: ShowDetail): String? =
+        listOfNotNull(scoreLabel(detail.score), detail.studio?.takeIf { it.isNotBlank() }, airingLabel(detail.airingStatus))
+            .takeIf { it.isNotEmpty() }
+            ?.joinToString(" · ")
+
     /** Episode row subtitle: `SubsPlease · 1080p · [SubPlease] Frieren - 15.mkv`. */
     fun episodeSubtitle(group: String?, resolution: String?, fileName: String?): String =
         listOfNotNull(

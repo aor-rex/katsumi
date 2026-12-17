@@ -14,6 +14,7 @@ import dev.katsumi.data.anilist.AniListSyncApi
 import dev.katsumi.data.anilist.AniListTracker
 import dev.katsumi.data.anilist.ApiResult
 import dev.katsumi.data.db.KatsumiDatabase
+import dev.katsumi.data.details.ShowDetailsRepository
 import dev.katsumi.data.library.LibraryRepository
 import dev.katsumi.data.library.RoomLibraryRepository
 import dev.katsumi.data.library.ScannedFile
@@ -22,7 +23,10 @@ import dev.katsumi.data.match.Matcher
 import dev.katsumi.data.match.OverrideStore
 import dev.katsumi.data.match.ScanImporter
 import dev.katsumi.data.sync.AniListSeeder
+import dev.katsumi.data.sync.ListRepuller
 import dev.katsumi.data.sync.OutboxScheduler
+import dev.katsumi.data.sync.RepullOutcome
+import dev.katsumi.data.sync.TwoWaySyncer
 import dev.katsumi.data.update.UpdateChecker
 import dev.katsumi.data.update.UpdateController
 import dev.katsumi.data.update.UpdateDownloader
@@ -64,19 +68,24 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     private val debuggable: Boolean =
         (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
 
-    private val dao = KatsumiDatabase.get(app).libraryDao()
+    private val db = KatsumiDatabase.get(app)
+    private val dao = db.libraryDao()
     private val overrides = OverrideStore(dao)
     private val client = AniListClient()
     private val tracker: AniListTracker = client
     private val syncApi: AniListSyncApi = client
     private val seeder = AniListSeeder(dao)
     private val matcher = Matcher()
+    private val detailsRepo = ShowDetailsRepository(dao, client)
+    private val twoWay = TwoWaySyncer(dao, db.outboxDao())
+    private val repuller = ListRepuller(syncApi, seeder, twoWay)
     val repository: LibraryRepository = RoomLibraryRepository(
         dao = dao,
         overrides = overrides,
         importer = ScanImporter(dao, MatchResolver(overrides, tracker, matcher)),
         tracker = tracker,
         matcher = matcher,
+        details = detailsRepo,
     )
 
     val library = LibraryController(repository, viewModelScope)
@@ -126,7 +135,9 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     /** One detail controller per show, reused across navigations. */
     fun showDetail(mediaId: Long): ShowDetailController =
-        detailControllers.getOrPut(mediaId) { ShowDetailController(repository, mediaId, viewModelScope) }
+        detailControllers.getOrPut(mediaId) {
+            ShowDetailController(repository, mediaId, viewModelScope, onRefresh = { repullSilently() })
+        }
 
     private sealed interface Source {
         data class Tree(val uri: Uri) : Source
@@ -152,6 +163,9 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
             settings.pendingUpdate.collect { info -> if (info != null) updateController.showAvailable(info) }
         }
         updateController.checkNow(visible = false)
+        // Wave 5: re-pull the AniList list at app open when signed in; silent
+        // when offline or on failure (local data is never touched on failure).
+        viewModelScope.launch { repullSilently() }
         viewModelScope.launch {
             combine(settings.folderUri, settings.debugFolderPath) { uri, debugPath ->
                 when {
@@ -219,7 +233,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Manual re-pull of the AniList list + outbox kick. */
+    /** Manual re-pull of the AniList list (two-way) + outbox kick. */
     fun syncNow() {
         viewModelScope.launch {
             val token = settings.anilistToken.first()
@@ -228,7 +242,58 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             runCatching { OutboxScheduler.kick(getApplication()) }
-            pullListAndSeed(token)
+            val viewerId = viewerIdFor(token)
+            if (viewerId == null) {
+                authMessage.value = "Signed in, but AniList did not answer — try again"
+                return@launch
+            }
+            syncing.value = true
+            try {
+                when (val out = repuller.repull(viewerId, token)) {
+                    is RepullOutcome.Applied -> authMessage.value = "Synced with AniList"
+                    is RepullOutcome.Failed ->
+                        authMessage.value = "Signed in, but the list pull failed: ${out.error.userMessage()}"
+                    RepullOutcome.SignedOut -> authMessage.value = "Sign in with AniList first"
+                }
+            } finally {
+                syncing.value = false
+            }
+        }
+    }
+
+    /** Wave 5 manual refresh on Library / Show detail: re-pull, silent on failure. */
+    fun refreshFromAniList() {
+        viewModelScope.launch { repullSilently() }
+    }
+
+    /**
+     * Wave 5 re-pull (app open, manual refresh, after a drain): pulls the list
+     * and applies remote progress with newest-change-wins. Returns true when
+     * AniList answered; offline/failure is silent and leaves Room untouched.
+     */
+    private suspend fun repullSilently(): Boolean {
+        val token = settings.anilistToken.first()?.takeIf { it.isNotBlank() } ?: return false
+        val viewerId = viewerIdFor(token) ?: return false
+        syncing.value = true
+        return try {
+            when (repuller.repull(viewerId, token)) {
+                is RepullOutcome.Applied -> true
+                else -> false
+            }
+        } finally {
+            syncing.value = false
+        }
+    }
+
+    /** Stored AniList viewer id, or asks AniList once and stores it. */
+    private suspend fun viewerIdFor(token: String): Long? {
+        settings.anilistViewerId.first()?.let { return it }
+        return when (val viewer = syncApi.viewer(token)) {
+            is ApiResult.Success -> {
+                settings.saveAniListViewer(viewer.value.id, viewer.value.name)
+                viewer.value.id
+            }
+            is ApiResult.Failure -> null
         }
     }
 
