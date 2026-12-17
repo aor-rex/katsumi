@@ -74,6 +74,8 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.mpv.android)
     implementation(libs.coil.compose)
+    implementation(libs.androidx.browser)
+    implementation(libs.androidx.work.runtime)
 
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)

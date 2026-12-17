@@ -60,7 +60,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import dev.katsumi.R
 import dev.katsumi.data.db.KatsumiDatabase
+import dev.katsumi.data.playback.KickingPlaybackStore
 import dev.katsumi.data.playback.RoomPlaybackStore
+import dev.katsumi.data.sync.OutboxScheduler
 import dev.katsumi.player.MpvEngine
 import dev.katsumi.player.PlaybackRequest
 import dev.katsumi.player.PlaybackState
@@ -116,7 +118,11 @@ class PlayerActivity : ComponentActivity() {
         engine = MpvEngine().also { it.init(applicationContext) }
         resolver = PlayerSourceResolver(contentResolver, cacheDir)
         val db = KatsumiDatabase.get(application)
-        val store = RoomPlaybackStore(db.libraryDao(), db.outboxDao())
+        // Kick the outbox drain after each progress write (5 s throttle in the
+        // controller; ExistingWorkPolicy.KEEP keeps kicks from stacking).
+        val store = KickingPlaybackStore(RoomPlaybackStore(db.libraryDao(), db.outboxDao())) {
+            runCatching { OutboxScheduler.kick(application) }
+        }
         controller = PlayerController(engine, store, lifecycleScope)
         engine.onEnded = { controller.onEngineEnded() }
 
@@ -489,7 +495,8 @@ private fun PlayerScreen(
  *  - tap: toggle controls (delayed 260 ms so a double tap does not flash them)
  *  - double tap: left third -10 s, right third +10 s, middle nothing
  *  - vertical swipe: left half brightness, right half volume
- *  - hold ~350 ms: 2x speed until release (restores prior speed)
+ *  - hold: 2x speed until release (restores prior speed); threshold is the system
+ *    long-press timeout (ViewConfiguration.longPressTimeoutMillis, typically ~500 ms)
  */
 private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.playerGestures(controller: PlayerController) {
     kotlinx.coroutines.coroutineScope {
