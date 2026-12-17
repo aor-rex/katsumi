@@ -9,7 +9,10 @@ import dev.katsumi.data.MediaFile
 import dev.katsumi.data.Scanner
 import dev.katsumi.data.SettingsRepository
 import dev.katsumi.data.anilist.AniListClient
+import dev.katsumi.data.anilist.AniListOAuth
+import dev.katsumi.data.anilist.AniListSyncApi
 import dev.katsumi.data.anilist.AniListTracker
+import dev.katsumi.data.anilist.ApiResult
 import dev.katsumi.data.db.KatsumiDatabase
 import dev.katsumi.data.library.LibraryRepository
 import dev.katsumi.data.library.RoomLibraryRepository
@@ -18,6 +21,13 @@ import dev.katsumi.data.match.MatchResolver
 import dev.katsumi.data.match.Matcher
 import dev.katsumi.data.match.OverrideStore
 import dev.katsumi.data.match.ScanImporter
+import dev.katsumi.data.sync.AniListSeeder
+import dev.katsumi.data.sync.OutboxScheduler
+import dev.katsumi.data.update.UpdateChecker
+import dev.katsumi.data.update.UpdateController
+import dev.katsumi.data.update.UpdateDownloader
+import dev.katsumi.data.update.UpdateInfo
+import dev.katsumi.data.update.UpdateInstaller
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,6 +35,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
@@ -34,6 +45,15 @@ sealed interface ScanState {
     data object Scanning : ScanState
     data class Done(val files: List<MediaFile>) : ScanState
 }
+
+/** Settings -> Account (AniList sign-in) state. */
+data class AccountUiState(
+    val signedIn: Boolean = false,
+    val viewerName: String? = null,
+    val listSeeded: Boolean = false,
+    val syncing: Boolean = false,
+    val message: String? = null,
+)
 
 /**
  * Composition root for the app: owns the Room database, the AniList client,
@@ -46,7 +66,10 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     private val dao = KatsumiDatabase.get(app).libraryDao()
     private val overrides = OverrideStore(dao)
-    private val tracker: AniListTracker = AniListClient()
+    private val client = AniListClient()
+    private val tracker: AniListTracker = client
+    private val syncApi: AniListSyncApi = client
+    private val seeder = AniListSeeder(dao)
     private val matcher = Matcher()
     val repository: LibraryRepository = RoomLibraryRepository(
         dao = dao,
@@ -59,6 +82,45 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     val library = LibraryController(repository, viewModelScope)
     val review = ReviewQueueController(repository, viewModelScope)
     val continueWatching = ContinueController(repository, viewModelScope)
+
+    // ---------------------------------------------------------------- Wave 4
+    private val includePre = settings.includePrereleases.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    private val syncing = MutableStateFlow(false)
+    private val authMessage = MutableStateFlow<String?>(null)
+
+    val account: StateFlow<AccountUiState> = combine(
+        settings.anilistToken,
+        settings.anilistViewerName,
+        settings.anilistListSeeded,
+        syncing,
+        authMessage,
+    ) { token, name, seeded, isSyncing, message ->
+        AccountUiState(
+            signedIn = !token.isNullOrBlank(),
+            viewerName = name,
+            listSeeded = seeded,
+            syncing = isSyncing,
+            message = message,
+        )
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, AccountUiState())
+
+    val includePrereleases: StateFlow<Boolean> = includePre
+
+    private val updateChecker = UpdateChecker()
+    private val updateDownloader = UpdateDownloader()
+
+    val updateController: UpdateController = UpdateController(
+        scope = viewModelScope,
+        currentVersion = runCatching {
+            app.packageManager.getPackageInfo(app.packageName, 0).versionName
+        }.getOrNull() ?: "0.0.0",
+        includePrereleases = { includePre.value },
+        check = { current, pre -> updateChecker.check(current, pre) },
+        download = { info, onProgress ->
+            val name = info.apkName.ifBlank { "katsumi-${info.version}.apk" }
+            updateDownloader.download(info, File(UpdateInstaller.updatesDir(getApplication()), name), onProgress)
+        },
+    )
 
     private val detailControllers = mutableMapOf<Long, ShowDetailController>()
 
@@ -80,6 +142,16 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     private var current: Source? = null
 
     init {
+        // Wave 4: background sync + daily update check scheduling; silent launch check.
+        runCatching { OutboxScheduler.schedule(getApplication()) }
+        runCatching {
+            dev.katsumi.data.update.UpdateScheduler.schedule(getApplication())
+            OutboxScheduler.kick(getApplication())
+        }
+        viewModelScope.launch {
+            settings.pendingUpdate.collect { info -> if (info != null) updateController.showAvailable(info) }
+        }
+        updateController.checkNow(visible = false)
         viewModelScope.launch {
             combine(settings.folderUri, settings.debugFolderPath) { uri, debugPath ->
                 when {
@@ -117,6 +189,88 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     fun rescan() {
         val source = current ?: return
         viewModelScope.launch { runScan(source) }
+    }
+
+    // ------------------------------------------------------- AniList sign-in
+
+    fun authorizeUrl(): String = AniListOAuth.authorizeUrl()
+
+    /** Handles the `katsumi://oauth/anilist#access_token=…` redirect from the Custom Tab. */
+    fun handleOAuthRedirect(uri: Uri) {
+        when (val redirect = AniListOAuth.parseRedirect(uri.toString())) {
+            is AniListOAuth.Redirect.Token -> {
+                viewModelScope.launch {
+                    val now = System.currentTimeMillis()
+                    val expiresAt = redirect.expiresInSeconds?.let { now + it * 1000L }
+                    settings.saveAniListToken(redirect.accessToken, expiresAt)
+                    authMessage.value = "Signed in — pulling your AniList list…"
+                    pullListAndSeed(redirect.accessToken)
+                }
+            }
+            AniListOAuth.Redirect.Denied -> authMessage.value = "AniList sign-in was cancelled"
+            AniListOAuth.Redirect.Invalid -> authMessage.value = "AniList sign-in failed — try again"
+        }
+    }
+
+    fun signOut() {
+        viewModelScope.launch {
+            settings.clearAniListSession()
+            authMessage.value = null
+        }
+    }
+
+    /** Manual re-pull of the AniList list + outbox kick. */
+    fun syncNow() {
+        viewModelScope.launch {
+            val token = settings.anilistToken.first()
+            if (token.isNullOrBlank()) {
+                authMessage.value = "Sign in with AniList first"
+                return@launch
+            }
+            runCatching { OutboxScheduler.kick(getApplication()) }
+            pullListAndSeed(token)
+        }
+    }
+
+    private suspend fun pullListAndSeed(token: String) {
+        syncing.value = true
+        try {
+            when (val viewer = syncApi.viewer(token)) {
+                is ApiResult.Failure -> {
+                    authMessage.value = viewer.error.userMessage().let { "Signed in, but AniList did not answer: $it" }
+                }
+                is ApiResult.Success -> {
+                    val me = viewer.value
+                    settings.saveAniListViewer(me.id, me.name)
+                    when (val list = syncApi.mediaList(me.id, token)) {
+                        is ApiResult.Success -> {
+                            val seeded = seeder.seed(list.value)
+                            settings.setListSeeded(true)
+                            authMessage.value = "Synced $seeded shows from your AniList list"
+                        }
+                        is ApiResult.Failure -> {
+                            authMessage.value = "Signed in, but the list pull failed: ${list.error.userMessage()}"
+                        }
+                    }
+                }
+            }
+        } finally {
+            syncing.value = false
+        }
+    }
+
+    // ------------------------------------------------------------ Self-update
+
+    fun setIncludePrereleases(enabled: Boolean) {
+        viewModelScope.launch { settings.setIncludePrereleases(enabled) }
+    }
+
+    fun checkUpdates() {
+        updateController.checkNow(visible = true)
+    }
+
+    fun downloadUpdate(info: UpdateInfo) {
+        updateController.download(info)
     }
 
     private suspend fun runScan(source: Source) {

@@ -2,9 +2,13 @@ package dev.katsumi.data
 
 import android.content.Context
 import android.net.Uri
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import dev.katsumi.data.anilist.AniListSession
+import dev.katsumi.data.update.UpdateInfo
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -14,10 +18,51 @@ private val FOLDER_URI = stringPreferencesKey("media_folder_uri")
 /** Debug-only: filesystem folder seeded by the `dev.katsumi.extra.FOLDER` intent extra. */
 private val DEBUG_FOLDER_PATH = stringPreferencesKey("debug_folder_path")
 
-class SettingsRepository(private val ctx: Context) {
-    val folderUri: Flow<Uri?> = ctx.prefs.data.map { it[FOLDER_URI]?.let(Uri::parse) }
+/** AniList session (Wave 4). */
+private val ANILIST_TOKEN = stringPreferencesKey("anilist_access_token")
+private val ANILIST_EXPIRES_AT = longPreferencesKey("anilist_expires_at")
+private val ANILIST_VIEWER_ID = longPreferencesKey("anilist_viewer_id")
+private val ANILIST_VIEWER_NAME = stringPreferencesKey("anilist_viewer_name")
+private val ANILIST_LIST_SEEDED = booleanPreferencesKey("anilist_list_seeded")
 
-    val debugFolderPath: Flow<String?> = ctx.prefs.data.map { it[DEBUG_FOLDER_PATH] }
+/** Pre-release channel opt-in (Wave 4 self-update). */
+private val INCLUDE_PRERELEASES = booleanPreferencesKey("include_prereleases")
+
+/** Update found by the daily worker, shown on the About card. */
+private val UPDATE_VERSION = stringPreferencesKey("update_version")
+private val UPDATE_NOTES = stringPreferencesKey("update_notes")
+private val UPDATE_APK_URL = stringPreferencesKey("update_apk_url")
+private val UPDATE_APK_NAME = stringPreferencesKey("update_apk_name")
+
+class SettingsRepository(private val ctx: Context) {
+    private val data: Flow<androidx.datastore.preferences.core.Preferences> = ctx.prefs.data
+
+    val folderUri: Flow<Uri?> = data.map { it[FOLDER_URI]?.let(Uri::parse) }
+
+    val debugFolderPath: Flow<String?> = data.map { it[DEBUG_FOLDER_PATH] }
+
+    val anilistToken: Flow<String?> = data.map { it[ANILIST_TOKEN] }
+    val anilistViewerName: Flow<String?> = data.map { it[ANILIST_VIEWER_NAME] }
+    val anilistListSeeded: Flow<Boolean> = data.map { it[ANILIST_LIST_SEEDED] ?: false }
+
+    val includePrereleases: Flow<Boolean> = data.map { it[INCLUDE_PRERELEASES] ?: false }
+
+    /** Pending update stored by the daily worker, or null. */
+    val pendingUpdate: Flow<UpdateInfo?> = data.map { prefs ->
+        val version = prefs[UPDATE_VERSION] ?: return@map null
+        val url = prefs[UPDATE_APK_URL] ?: return@map null
+        UpdateInfo(
+            version = version,
+            notes = prefs[UPDATE_NOTES].orEmpty(),
+            apkUrl = url,
+            apkName = prefs[UPDATE_APK_NAME].orEmpty(),
+        )
+    }
+
+    val anilistSession: Flow<AniListSession?> = data.map { prefs ->
+        val token = prefs[ANILIST_TOKEN] ?: return@map null
+        AniListSession(accessToken = token, expiresAtMs = prefs[ANILIST_EXPIRES_AT])
+    }
 
     suspend fun setFolder(uri: Uri) {
         ctx.contentResolver.takePersistableUriPermission(
@@ -34,6 +79,56 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun setDebugFolder(path: String?) {
         ctx.prefs.edit {
             if (path == null) it.remove(DEBUG_FOLDER_PATH) else it[DEBUG_FOLDER_PATH] = path
+        }
+    }
+
+    suspend fun saveAniListToken(token: String, expiresAtMs: Long?) {
+        ctx.prefs.edit {
+            it[ANILIST_TOKEN] = token
+            if (expiresAtMs != null) it[ANILIST_EXPIRES_AT] = expiresAtMs else it.remove(ANILIST_EXPIRES_AT)
+        }
+    }
+
+    suspend fun saveAniListViewer(id: Long, name: String) {
+        ctx.prefs.edit {
+            it[ANILIST_VIEWER_ID] = id
+            it[ANILIST_VIEWER_NAME] = name
+        }
+    }
+
+    suspend fun setListSeeded(seeded: Boolean) {
+        ctx.prefs.edit { it[ANILIST_LIST_SEEDED] = seeded }
+    }
+
+    suspend fun clearAniListSession() {
+        ctx.prefs.edit {
+            it.remove(ANILIST_TOKEN)
+            it.remove(ANILIST_EXPIRES_AT)
+            it.remove(ANILIST_VIEWER_ID)
+            it.remove(ANILIST_VIEWER_NAME)
+            it.remove(ANILIST_LIST_SEEDED)
+        }
+    }
+
+    suspend fun setIncludePrereleases(enabled: Boolean) {
+        ctx.prefs.edit { it[INCLUDE_PRERELEASES] = enabled }
+    }
+
+    suspend fun savePendingUpdate(info: UpdateInfo) {
+        ctx.prefs.edit {
+            it[UPDATE_VERSION] = info.version
+            it[UPDATE_NOTES] = info.notes
+            it[UPDATE_APK_URL] = info.apkUrl
+            it[UPDATE_APK_NAME] = info.apkName
+        }
+    }
+
+    suspend fun clearPendingUpdate() {
+        ctx.prefs.edit {
+            it.remove(UPDATE_VERSION)
+            it.remove(UPDATE_NOTES)
+            it.remove(UPDATE_APK_URL)
+            it.remove(UPDATE_APK_NAME)
         }
     }
 }
