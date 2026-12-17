@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "katsumi"
 include(":app")
+include(":parser-core")
