@@ -1,13 +1,144 @@
 name: dev build
 
+# Draft for aor-rex/katsumi (devops). Owner: Kim. Landed by shino in M3 PR
+# (fallback: ci/parser-gate draft PR if shino has not pushed a branch by
+#  Wed 16 Dec 12:00 WAT — .github/workflows + build files only).
+# Changes vs main @ f9463bc:
+#  - adds pull_request trigger so PRs get CI
+#  - read-only permissions + concurrency cancel
+#  - new `check-parser-eval` job + `parser-gate` job: JDK 17, headless, no
+#    emulator, no secrets, evaluator makes no network calls; fails the job on
+#    any failing corpus row via the command's exit code (AC-7).
+#  - GUARD: if parser-eval/ is absent from the tree (CI-only branch before
+#    the M3 code lands), parser-gate is SKIPPED, not failed — main never goes
+#    red between the CI PR and the M3 PR.
+#  - gate command (from shino, documented in docs/parser-eval.md):
+#      ./gradlew -p parser-eval parserEval [-Pcorpus=<path>]
+#    standalone pure-JVM build in parser-eval/ (own settings.gradle.kts,
+#    kotlin-jvm + GraalJS 23.1.2, no AGP); default corpus = committed
+#    parser-eval/corpus.tsv; -Pcorpus= overrides; non-zero exit on any
+#    failing row. Wrapper (8.14.3) lands in the M3 PR; unpinned fallback
+#    kept for the interim.
+#  - NOTE: pushing this file needs a GitHub token with the `workflow` scope.
+#  - existing assembleDebug + debug APK artifact kept in `build` job.
+#  - new `unit-test` job (17 Dec): ./gradlew :app:testDebugUnitTest --no-daemon
+#    on every PR + main; JDK 17; fails the job on non-zero exit; uploads the
+#    HTML/XML report + log as artifact `unit-test-report` only when red.
+#    Robolectric downloads its android-all jar on first run (runner has net).
+
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
+    inputs:
+      corpus:
+        description: 'Alternate corpus path passed as -Pcorpus=<path> (optional)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
+  check-parser-eval:
+    runs-on: ubuntu-latest
+    outputs:
+      present: ${{ steps.check.outputs.present }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: check
+        name: is parser-eval/ in the tree?
+        run: |
+          set -euo pipefail
+          if [ -f parser-eval/settings.gradle.kts ] || [ -f parser-eval/build.gradle.kts ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+            echo "parser-eval/ present — parser-gate will run"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "parser-eval/ absent — parser-gate skipped (not failed)"
+          fi
+
+  parser-gate:
+    needs: check-parser-eval
+    if: needs.check-parser-eval.outputs.present == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: run parser evaluation gate
+        env:
+          CORPUS: ${{ github.event.inputs.corpus }}
+        run: |
+          set -euo pipefail
+          if [ -x ./gradlew ]; then
+            GRADLE=./gradlew
+          else
+            curl -sL https://services.gradle.org/distributions/gradle-8.14.3-bin.zip -o /tmp/gradle.zip
+            unzip -q /tmp/gradle.zip -d /tmp
+            GRADLE=/tmp/gradle-8.14.3/bin/gradle
+          fi
+          ARGS="-p parser-eval parserEval --no-daemon"
+          if [ -n "${CORPUS}" ]; then ARGS="$ARGS -Pcorpus=${CORPUS}"; fi
+          # Non-zero exit = red job; no output-sniffing, trust the exit code.
+          $GRADLE $ARGS 2>&1 | tee parser-gate.log
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: parser-gate-log
+          path: parser-gate.log
+          if-no-files-found: ignore
+
+  unit-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: run JVM unit tests
+        run: |
+          set -euo pipefail
+          if [ -x ./gradlew ]; then
+            GRADLE=./gradlew
+          else
+            curl -sL https://services.gradle.org/distributions/gradle-8.14.3-bin.zip -o /tmp/gradle.zip
+            unzip -q /tmp/gradle.zip -d /tmp
+            GRADLE=/tmp/gradle-8.14.3/bin/gradle
+          fi
+          # Non-zero exit = red job. Robolectric fetches its android-all jar on
+          # first run: needs network (runner has it). No secrets, no emulator.
+          $GRADLE :app:testDebugUnitTest --no-daemon 2>&1 | tee unit-test.log
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: unit-test-report
+          path: |
+            unit-test.log
+            app/build/reports/tests/testDebugUnitTest
+            app/build/test-results/testDebugUnitTest
+          if-no-files-found: ignore
+
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -25,11 +156,16 @@ jobs:
 
       - name: assemble debug
         run: |
-          curl -sL https://services.gradle.org/distributions/gradle-8.14.3-bin.zip -o /tmp/gradle.zip
-          unzip -q /tmp/gradle.zip -d /tmp
-          /tmp/gradle-8.14.3/bin/gradle assembleDebug --no-daemon
+          if [ -x ./gradlew ]; then
+            ./gradlew assembleDebug --no-daemon
+          else
+            curl -sL https://services.gradle.org/distributions/gradle-8.14.3-bin.zip -o /tmp/gradle.zip
+            unzip -q /tmp/gradle.zip -d /tmp
+            /tmp/gradle-8.14.3/bin/gradle assembleDebug --no-daemon
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
           name: katsumi-debug
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
