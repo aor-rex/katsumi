@@ -111,3 +111,19 @@ class RoomPlaybackStore(
 
     override suspend fun totalEpisodes(mediaId: Long): Int? = dao.getShow(mediaId)?.episodes
 }
+
+/**
+ * [PlaybackStore] decorator that runs [onSaved] after every successful
+ * progress write. Wave 4 uses it to kick the outbox drain so a signed-in
+ * user syncs right after watching; reads and failed writes do not call it.
+ */
+class KickingPlaybackStore(
+    private val delegate: PlaybackStore,
+    private val onSaved: () -> Unit,
+) : PlaybackStore by delegate {
+
+    override suspend fun saveProgress(progress: EpisodeProgress, outbox: OutboxEntity) {
+        delegate.saveProgress(progress, outbox)
+        onSaved()
+    }
+}

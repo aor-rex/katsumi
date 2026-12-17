@@ -20,7 +20,11 @@ Source of truth for behaviour: `docs/spec.md` (Sync, Self-update). QA gate plan:
   Settings → Account shows "Synced N shows"; `Sync now` re-pulls and kicks the outbox.
 - **Outbox drain via WorkManager** (`OutboxSyncer`, `OutboxDrainWorker`, `OutboxScheduler`):
   - network constraint (`NetworkType.CONNECTED`), 15-minute unique periodic work + a
-    one-time kick (KEEP), exponential backoff with 30 s base;
+    one-time kick (KEEP, so kicks never stack), exponential backoff with 30 s base;
+  - the kick fires after each playback progress write: `PlayerActivity` wraps the
+    store in `KickingPlaybackStore`, which calls `OutboxScheduler.kick` once per
+    successful `saveProgress` (the controller already throttles writes to 5 s);
+    app open and `Sync now` kick as well;
   - `SaveMediaListEntry(mediaId, progress, status)` per outbox row; idempotent by
     `(mediaId, episode)` (row unique key; the mutation itself is idempotent) and
     last-write-wins (a newer progress write REPLACE-s the pending row before it is sent);
