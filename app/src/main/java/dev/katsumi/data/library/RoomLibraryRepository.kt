@@ -151,6 +151,7 @@ class RoomLibraryRepository(
         coverUrl = coverUrl,
         coverColor = coverColor,
         fileName = fileName,
+        fileUri = fileUri,
         updatedAt = updatedAt,
     )
 

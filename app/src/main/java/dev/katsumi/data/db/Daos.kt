@@ -32,6 +32,7 @@ data class ContinueRow(
     val coverUrl: String?,
     val coverColor: Long?,
     val fileName: String?,
+    val fileUri: String?,
 )
 
 @Dao
@@ -154,7 +155,8 @@ interface LibraryDao {
         "SELECT p.mediaId AS mediaId, p.episode AS episode, p.positionMs AS positionMs, " +
             "p.durationMs AS durationMs, p.updatedAt AS updatedAt, s.title AS showTitle, " +
             "s.coverUrl AS coverUrl, s.coverColor AS coverColor, " +
-            "(SELECT m.fileName FROM file_mappings m WHERE m.mediaId = p.mediaId AND m.episode = p.episode LIMIT 1) AS fileName " +
+            "(SELECT m.fileName FROM file_mappings m WHERE m.mediaId = p.mediaId AND m.episode = p.episode LIMIT 1) AS fileName, " +
+            "(SELECT m.fileUri FROM file_mappings m WHERE m.mediaId = p.mediaId AND m.episode = p.episode LIMIT 1) AS fileUri " +
             "FROM progress p JOIN shows s ON s.mediaId = p.mediaId " +
             "WHERE p.watched = 0 AND p.positionMs > 0 " +
             "ORDER BY p.updatedAt DESC LIMIT 1",
