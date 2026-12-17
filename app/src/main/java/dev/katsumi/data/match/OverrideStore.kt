@@ -7,6 +7,8 @@ import dev.katsumi.data.db.FileMappingEntity
 import dev.katsumi.data.db.LibraryDao
 import dev.katsumi.data.db.MatchOverrideEntity
 import dev.katsumi.data.db.ShowEntity
+import dev.katsumi.data.library.ReviewCandidateCodec
+import dev.katsumi.data.library.toMatchCandidate
 import dev.katsumi.parser.ParsedMedia
 
 /** Lookup seam so the match pipeline can be tested without Room. */
@@ -84,27 +86,41 @@ class ScanImporter(
         val now = clock()
         val mediaId: Long?
         val viaOverride: Boolean
+        var confidence: Double? = null
+        var reviewReason: String? = null
+        var candidatesJson: String? = null
         when (outcome) {
             is MatchOutcome.AutoMatched -> {
                 mediaId = outcome.mediaId
                 viaOverride = outcome.viaOverride
+                confidence = outcome.confidence
                 val media = outcome.media
-                dao.upsertShow(
-                    ShowEntity(
-                        mediaId = outcome.mediaId,
-                        title = media?.title?.preferred() ?: parsed.title,
-                        coverUrl = media?.coverImage?.large,
-                        coverColor = media?.coverImage?.colorLong(),
-                        format = media?.format,
-                        episodes = media?.episodes,
-                        updatedAt = now,
-                    ),
-                )
+                if (media != null) {
+                    dao.upsertShow(
+                        ShowEntity(
+                            mediaId = outcome.mediaId,
+                            title = media.title.preferred() ?: parsed.title,
+                            coverUrl = media.coverImage?.large,
+                            coverColor = media.coverImage?.colorLong(),
+                            format = media.format,
+                            episodes = media.episodes,
+                            updatedAt = now,
+                            seasonYear = media.seasonYear,
+                        ),
+                    )
+                } else if (dao.getShow(outcome.mediaId) == null) {
+                    // Override hit without AniList metadata: keep any show row that
+                    // already exists (it may carry cover/episode data), else stub one.
+                    dao.upsertShow(ShowEntity(mediaId = outcome.mediaId, title = parsed.title, updatedAt = now))
+                }
                 dao.upsertEpisodes(listOf(EpisodeEntity(mediaId = outcome.mediaId, number = outcome.episode)))
             }
             is MatchOutcome.Review -> {
                 mediaId = null
                 viaOverride = false
+                confidence = outcome.candidates.firstOrNull()?.score
+                reviewReason = outcome.reason.name
+                candidatesJson = ReviewCandidateCodec.encode(outcome.candidates.map { it.toMatchCandidate() })
             }
         }
         dao.upsertMapping(
@@ -117,6 +133,11 @@ class ScanImporter(
                 mediaId = mediaId,
                 viaOverride = viaOverride,
                 updatedAt = now,
+                resolution = parsed.resolution,
+                groupName = parsed.group,
+                confidence = confidence,
+                reviewReason = reviewReason,
+                candidatesJson = candidatesJson,
             ),
         )
         return outcome

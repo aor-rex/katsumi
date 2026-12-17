@@ -113,7 +113,7 @@ class AniListClient(
 
         private const val SEARCH_QUERY =
             "query (\$search: String, \$perPage: Int) { Page(perPage: \$perPage) { media(search: \$search, type: ANIME) { " +
-                "id title { romaji english native userPreferred } format episodes coverImage { large color } } } }"
+                "id title { romaji english native userPreferred } format episodes seasonYear coverImage { large color } } } }"
 
         fun defaultHttpClient(): HttpClient = HttpClient(OkHttp) {
             expectSuccess = false

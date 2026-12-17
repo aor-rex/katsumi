@@ -73,6 +73,7 @@ dependencies {
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.material3)
     implementation(libs.mpv.android)
+    implementation(libs.coil.compose)
 
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
@@ -88,4 +89,6 @@ dependencies {
     testImplementation(libs.room.testing)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
+    // Wave 2 integration test only: JVM JS engine so Parsium.parsePath runs in a unit test
+    testImplementation(libs.graaljs.js.language)
 }
