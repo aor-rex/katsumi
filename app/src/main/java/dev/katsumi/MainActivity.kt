@@ -12,11 +12,34 @@ import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -24,9 +47,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.katsumi.data.MediaFile
+import dev.katsumi.ui.ContinueScreen
+import dev.katsumi.ui.LibraryScreen
 import dev.katsumi.ui.LibraryViewModel
-import dev.katsumi.ui.PlayerActivity
+import dev.katsumi.ui.ReviewScreen
 import dev.katsumi.ui.ScanState
 
 private data class Tab(val label: String, @DrawableRes val icon: Int)
@@ -68,7 +92,8 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                var tab by remember { mutableIntStateOf(0) }
+                var tab by remember { mutableStateOf(0) }
+                val libraryState by vm.library.state.collectAsStateWithLifecycle()
                 Scaffold(
                     bottomBar = {
                         NavigationBar {
@@ -76,7 +101,18 @@ class MainActivity : ComponentActivity() {
                                 NavigationBarItem(
                                     selected = tab == i,
                                     onClick = { tab = i },
-                                    icon = { Icon(painterResource(t.icon), contentDescription = null) },
+                                    icon = {
+                                        val badgeCount = if (t.label == "Review") libraryState.reviewCount else 0
+                                        if (badgeCount > 0) {
+                                            BadgedBox(
+                                                badge = { Badge { Text(badgeCount.toString()) } },
+                                            ) {
+                                                Icon(painterResource(t.icon), contentDescription = null)
+                                            }
+                                        } else {
+                                            Icon(painterResource(t.icon), contentDescription = null)
+                                        }
+                                    },
                                     label = { Text(t.label) },
                                 )
                             }
@@ -86,8 +122,8 @@ class MainActivity : ComponentActivity() {
                     Box(Modifier.padding(pad).fillMaxSize()) {
                         when (tab) {
                             0 -> LibraryScreen(vm)
-                            1 -> PlaceholderScreen("Nothing in progress yet")
-                            2 -> PlaceholderScreen("Review queue is empty")
+                            1 -> ContinueScreen(vm)
+                            2 -> ReviewScreen(vm)
                             3 -> SettingsScreen(vm, debuggable)
                         }
                     }
@@ -120,53 +156,6 @@ class MainActivity : ComponentActivity() {
 
         /** Debug-only: broadcast this action to re-run the current scan. */
         const val ACTION_RESCAN = "dev.katsumi.RESCAN"
-    }
-}
-
-@Composable
-private fun PlaceholderScreen(text: String) {
-    Box(Modifier.fillMaxSize().padding(24.dp)) { Text(text) }
-}
-
-@Composable
-private fun LibraryScreen(vm: LibraryViewModel) {
-    val state by vm.scan.collectAsStateWithLifecycle()
-    val ctx = LocalContext.current
-    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Library", style = MaterialTheme.typography.headlineMedium)
-        when (val s = state) {
-            is ScanState.NoFolder -> Text("No folder picked — open Settings and point Katsumi at your anime.")
-            is ScanState.Scanning -> CircularProgressIndicator()
-            is ScanState.Done -> {
-                Text("${s.files.size} files", style = MaterialTheme.typography.bodyMedium)
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(s.files, key = { it.uri.toString() }) { f -> FileRow(f) }
-                }
-            }
-        }
-        Spacer(Modifier.weight(1f))
-        Button(onClick = { ctx.startActivity(PlayerActivity.intent(ctx)) }) {
-            Icon(painterResource(R.drawable.ic_play), contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Play bundled sample")
-        }
-    }
-}
-
-@Composable
-private fun FileRow(f: MediaFile) {
-    ElevatedCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp)) {
-            Text(f.name, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                "S${f.parsed.season}E${f.parsed.episode} · " +
-                    "${f.parsed.resolution ?: "—"} · ${f.parsed.group ?: "—"} · ${f.parsed.title}",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            if (f.breadcrumbs.isNotEmpty()) {
-                Text(f.breadcrumbs, style = MaterialTheme.typography.bodySmall)
-            }
-        }
     }
 }
 
@@ -239,6 +228,7 @@ private fun SettingsLibraryPage(vm: LibraryViewModel, debuggable: Boolean, onBac
     BackHandler(onBack = onBack)
     val folder by vm.folderUri.collectAsStateWithLifecycle()
     val state by vm.scan.collectAsStateWithLifecycle()
+    val libraryState by vm.library.state.collectAsStateWithLifecycle()
     val picker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree(),
     ) { uri -> if (uri != null) vm.setFolder(uri) }
@@ -253,6 +243,10 @@ private fun SettingsLibraryPage(vm: LibraryViewModel, debuggable: Boolean, onBac
             }
             val count = (state as? ScanState.Done)?.files?.size
             if (count != null) Text("$count video files indexed")
+            Text(
+                "${libraryState.matchedFiles} matched · ${libraryState.reviewCount} unmatched (need review)",
+                style = MaterialTheme.typography.bodyMedium,
+            )
         }
     }
 }

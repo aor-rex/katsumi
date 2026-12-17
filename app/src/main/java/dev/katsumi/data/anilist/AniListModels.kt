@@ -36,6 +36,7 @@ data class AniListMedia(
     val format: String? = null,
     val episodes: Int? = null,
     val coverImage: AniListCover? = null,
+    val seasonYear: Int? = null,
 ) {
     val isMovie: Boolean get() = format.equals("MOVIE", ignoreCase = true)
 }

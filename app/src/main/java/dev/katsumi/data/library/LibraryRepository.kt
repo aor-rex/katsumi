@@ -1,0 +1,38 @@
+package dev.katsumi.data.library
+
+import dev.katsumi.data.anilist.ApiResult
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * Single read/write entry the UI controllers use. The Room implementation is
+ * [RoomLibraryRepository]; unit tests inject a fake.
+ */
+interface LibraryRepository {
+    /** Unmatched files waiting in the review queue (newest scan state). */
+    fun observeReviewItems(): Flow<List<ReviewItem>>
+
+    /** Matched shows with cover, title and episode progress. */
+    fun observeShowCards(): Flow<List<ShowCard>>
+
+    /** One show with its episode list and per-episode progress; null when unknown. */
+    fun observeShowDetail(mediaId: Long): Flow<ShowDetail?>
+
+    /** Most recent in-progress (started, not watched) episode, or null. */
+    fun observeContinue(): Flow<ContinueItem?>
+
+    /** Show / matched-file / unmatched-file counts for headers and Settings. */
+    fun observeCounts(): Flow<LibraryCounts>
+
+    /**
+     * Saves a permanent override for the file's normalised pattern, rematches
+     * the file to [mediaId] and makes the row leave the review queue.
+     * [media] carries the picked candidate's metadata when available.
+     */
+    suspend fun saveOverrideForFile(fileUri: String, mediaId: Long, media: MatchCandidate? = null)
+
+    /** Manual AniList search for the review queue; candidates carry match %. */
+    suspend fun search(query: String): ApiResult<List<MatchCandidate>>
+
+    /** Imports the results of one scan (resolve + persist each file). */
+    suspend fun importScan(files: List<ScannedFile>)
+}

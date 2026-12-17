@@ -15,6 +15,8 @@ data class ShowEntity(
     val format: String? = null,
     val episodes: Int? = null,
     val updatedAt: Long = 0L,
+    /** AniList seasonYear, shown as "2023" on the show detail header. */
+    val seasonYear: Int? = null,
 )
 
 /** One episode of a show. Movies use a single episode numbered 1. */
@@ -37,7 +39,12 @@ data class EpisodeEntity(
     val title: String? = null,
 )
 
-/** Maps one scanned file to its parse result and (when matched) the show it belongs to. */
+/**
+ * Maps one scanned file to its parse result and (when matched) the show it
+ * belongs to. Unmatched files stay with mediaId = null and carry everything
+ * the review queue needs: parsed line fields, top-candidate confidence, the
+ * review reason and the stored candidate snapshot (JSON).
+ */
 @Entity(tableName = "file_mappings", indices = [Index(value = ["fileUri"], unique = true)])
 data class FileMappingEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
@@ -49,6 +56,11 @@ data class FileMappingEntity(
     val mediaId: Long? = null,
     val viaOverride: Boolean = false,
     val updatedAt: Long = 0L,
+    val resolution: String? = null,
+    val groupName: String? = null,
+    val confidence: Double? = null,
+    val reviewReason: String? = null,
+    val candidatesJson: String? = null,
 )
 
 /** A user's manual match: normalised filename pattern -> AniList media id. */

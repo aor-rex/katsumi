@@ -6,6 +6,34 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 
+/** Aggregate row behind one library grid card (Wave 2). */
+data class ShowCardRow(
+    val mediaId: Long,
+    val title: String,
+    val coverUrl: String?,
+    val coverColor: Long?,
+    val format: String?,
+    val seasonYear: Int?,
+    val anilistEpisodes: Int?,
+    val mappedEpisodes: Int,
+    val maxEpisodeNumber: Int,
+    val watchedEpisodes: Int,
+    val currentEpisode: Int,
+)
+
+/** Row behind the Continue tab: most recent started, unwatched episode. */
+data class ContinueRow(
+    val mediaId: Long,
+    val episode: Int,
+    val positionMs: Long,
+    val durationMs: Long,
+    val updatedAt: Long,
+    val showTitle: String,
+    val coverUrl: String?,
+    val coverColor: Long?,
+    val fileName: String?,
+)
+
 @Dao
 interface LibraryDao {
     // Shows
@@ -14,6 +42,9 @@ interface LibraryDao {
 
     @Query("SELECT * FROM shows WHERE mediaId = :mediaId")
     suspend fun getShow(mediaId: Long): ShowEntity?
+
+    @Query("SELECT * FROM shows WHERE mediaId = :mediaId")
+    fun observeShow(mediaId: Long): Flow<ShowEntity?>
 
     @Query("SELECT * FROM shows ORDER BY title COLLATE NOCASE")
     fun observeShows(): Flow<List<ShowEntity>>
@@ -24,6 +55,18 @@ interface LibraryDao {
     /** Cascades to this show's episodes (ForeignKey CASCADE). */
     @Query("DELETE FROM shows WHERE mediaId = :mediaId")
     suspend fun deleteShow(mediaId: Long): Int
+
+    /** One grid card per show: episode counts and watched/current progress. */
+    @Query(
+        "SELECT s.mediaId AS mediaId, s.title AS title, s.coverUrl AS coverUrl, s.coverColor AS coverColor, " +
+            "s.format AS format, s.seasonYear AS seasonYear, s.episodes AS anilistEpisodes, " +
+            "(SELECT COUNT(*) FROM episodes e WHERE e.mediaId = s.mediaId) AS mappedEpisodes, " +
+            "(SELECT COALESCE(MAX(e.number), 0) FROM episodes e WHERE e.mediaId = s.mediaId) AS maxEpisodeNumber, " +
+            "(SELECT COUNT(*) FROM progress p WHERE p.mediaId = s.mediaId AND p.watched = 1) AS watchedEpisodes, " +
+            "(SELECT COALESCE(MAX(p.episode), 0) FROM progress p WHERE p.mediaId = s.mediaId AND (p.watched = 1 OR p.positionMs > 0)) AS currentEpisode " +
+            "FROM shows s ORDER BY s.title COLLATE NOCASE",
+    )
+    fun observeShowCards(): Flow<List<ShowCardRow>>
 
     // Episodes
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -48,8 +91,34 @@ interface LibraryDao {
     @Query("SELECT * FROM file_mappings ORDER BY fileName")
     fun observeMappings(): Flow<List<FileMappingEntity>>
 
+    /** Unmatched files: the review queue. */
+    @Query("SELECT * FROM file_mappings WHERE mediaId IS NULL ORDER BY fileName")
+    fun observeReviewMappings(): Flow<List<FileMappingEntity>>
+
+    /** Matched files. */
+    @Query("SELECT * FROM file_mappings WHERE mediaId IS NOT NULL ORDER BY fileName")
+    fun observeMatchedMappings(): Flow<List<FileMappingEntity>>
+
+    @Query("SELECT * FROM file_mappings WHERE mediaId = :mediaId ORDER BY episode")
+    fun observeMappingsForShow(mediaId: Long): Flow<List<FileMappingEntity>>
+
     @Query("UPDATE file_mappings SET mediaId = :mediaId, viaOverride = :viaOverride, updatedAt = :updatedAt WHERE fileUri = :fileUri")
     suspend fun rematch(fileUri: String, mediaId: Long, viaOverride: Boolean, updatedAt: Long): Int
+
+    /** Rematches a pending review row after the user picks a candidate. */
+    @Query(
+        "UPDATE file_mappings SET mediaId = :mediaId, viaOverride = :viaOverride, episode = :episode, " +
+            "confidence = :confidence, reviewReason = NULL, candidatesJson = NULL, updatedAt = :updatedAt " +
+            "WHERE fileUri = :fileUri",
+    )
+    suspend fun resolvePending(
+        fileUri: String,
+        mediaId: Long,
+        viaOverride: Boolean,
+        episode: Int,
+        confidence: Double,
+        updatedAt: Long,
+    ): Int
 
     @Query("DELETE FROM file_mappings")
     suspend fun clearMappings()
@@ -76,6 +145,21 @@ interface LibraryDao {
 
     @Query("SELECT * FROM progress WHERE mediaId = :mediaId ORDER BY episode")
     suspend fun progressForMedia(mediaId: Long): List<ProgressEntity>
+
+    @Query("SELECT * FROM progress WHERE mediaId = :mediaId ORDER BY episode")
+    fun observeProgressForMedia(mediaId: Long): Flow<List<ProgressEntity>>
+
+    /** Continue tab: the most recently updated started-but-unwatched episode. */
+    @Query(
+        "SELECT p.mediaId AS mediaId, p.episode AS episode, p.positionMs AS positionMs, " +
+            "p.durationMs AS durationMs, p.updatedAt AS updatedAt, s.title AS showTitle, " +
+            "s.coverUrl AS coverUrl, s.coverColor AS coverColor, " +
+            "(SELECT m.fileName FROM file_mappings m WHERE m.mediaId = p.mediaId AND m.episode = p.episode LIMIT 1) AS fileName " +
+            "FROM progress p JOIN shows s ON s.mediaId = p.mediaId " +
+            "WHERE p.watched = 0 AND p.positionMs > 0 " +
+            "ORDER BY p.updatedAt DESC LIMIT 1",
+    )
+    fun observeContinueRow(): Flow<ContinueRow?>
 }
 
 @Dao
