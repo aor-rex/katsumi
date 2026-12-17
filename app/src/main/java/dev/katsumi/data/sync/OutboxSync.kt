@@ -58,6 +58,10 @@ data class DrainResult(
  *  - on failure the row's attempts increases, the drain stops for this run and
  *    returns [DrainOutcome.RETRY] (the worker reschedules with backoff);
  *  - rows at [OutboxBackoff.MAX_ATTEMPTS] are skipped, others still drain;
+ *  - rows with progress <= 0 (in-progress episode 1 reports 0 completed) are
+ *    dropped silently without an API call: there is nothing completed to report,
+ *    and a progress 0 save could roll back an existing AniList entry (e.g. a
+ *    completed show started again from episode 1);
  *  - signed out (no token) or network failure is silent: no crash, rows kept.
  */
 class OutboxSyncer(
@@ -74,6 +78,10 @@ class OutboxSyncer(
         var sent = 0
         for (row in rows) {
             if (row.attempts >= OutboxBackoff.MAX_ATTEMPTS) continue
+            if (row.progress <= 0) {
+                queue.deleteById(row.id)
+                continue
+            }
             when (api.saveEntry(token, row.mediaId, row.progress, row.status)) {
                 is ApiResult.Success -> {
                     queue.deleteById(row.id)

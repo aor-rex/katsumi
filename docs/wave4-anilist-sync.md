@@ -27,6 +27,9 @@ Source of truth for behaviour: `docs/spec.md` (Sync, Self-update). QA gate plan:
   - on failure the row's `attempts` increments and the drain stops for that run
     (`Result.retry()`), so there is never more than one request per row per drain;
   - rows at `MAX_ATTEMPTS = 8` are skipped until a fresh progress write resets attempts;
+  - rows with `progress <= 0` (in-progress episode 1 reports 0 completed episodes) are
+    dropped silently without an API call, so starting episode 1 never rolls back or
+    removes an existing AniList entry;
   - signed out or offline: no crash, rows kept, no user-visible error.
   - Backoff schedule (seconds): 30, 60, 120, 240, 480, 960, 1920, 3840, capped 6 h.
 - **Self-update** (`UpdateChecker`, `UpdateDownloader`, `UpdateController`, `UpdateInstaller`,

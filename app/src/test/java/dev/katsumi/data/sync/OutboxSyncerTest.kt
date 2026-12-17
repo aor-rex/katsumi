@@ -234,4 +234,36 @@ class OutboxSyncerTest {
         assertEquals(30_000L, OutboxBackoff.nextAttemptAtMs(0L, 0))
         assertEquals(1_000L + 120_000L, OutboxBackoff.nextAttemptAtMs(1_000L, 2))
     }
+
+    @Test
+    fun W4S9_zeroProgressRowIsDroppedWithoutApiCall() = runTest {
+        val queue = FakeOutboxQueue()
+        queue.upsert(OutboxEntity(mediaId = 154587, episode = 1, status = "CURRENT", progress = 0, updatedAt = 1L))
+        queue.upsert(OutboxEntity(mediaId = 154587, episode = 6, status = "CURRENT", progress = 6, updatedAt = 2L))
+        val api = FakeSyncApi()
+        val result = syncer(queue, api).drain()
+        assertEquals(DrainOutcome.DONE, result.outcome)
+        assertEquals(1, result.sent)
+        assertEquals(0, result.remaining)
+        assertEquals(listOf(Triple(154587L, 6, "CURRENT")), api.calls)
+        assertNull(api.applied[154587L]?.takeIf { it.first == 0 })
+        assertTrue(queue.rows().isEmpty())
+    }
+
+    @Test
+    fun W4S10_inProgressEpisodeOneRowFromPlaybackPolicyNeverReachesAniList() = runTest {
+        val queue = FakeOutboxQueue()
+        val row = dev.katsumi.data.playback.PlaybackPolicy.outboxFor(
+            dev.katsumi.data.playback.EpisodeProgress(mediaId = 154587, episode = 1, positionMs = 60_000L, durationMs = 1_440_000L, updatedAt = 7L),
+            episodeTotal = 12,
+        )
+        assertEquals(0, row.progress)
+        queue.upsert(row)
+        val api = FakeSyncApi()
+        val result = syncer(queue, api).drain()
+        assertEquals(DrainOutcome.DONE, result.outcome)
+        assertEquals(0, result.sent)
+        assertTrue(api.calls.isEmpty())
+        assertTrue(queue.rows().isEmpty())
+    }
 }
