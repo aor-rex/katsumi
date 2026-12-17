@@ -330,13 +330,22 @@ fun LibraryScreen(vm: LibraryViewModel) {
 private fun LibraryGridScreen(vm: LibraryViewModel, onOpenShow: (Long) -> Unit) {
     val state by vm.library.state.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp)) {
-            Text("Library", style = MaterialTheme.typography.headlineSmall)
-            Text(
-                state.subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        Row(
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 20.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Library", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    state.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            // Wave 5: manual refresh — re-pulls the AniList list (two-way), silent on failure.
+            TextButton(onClick = { vm.refreshFromAniList() }) {
+                Text("↻ Refresh")
+            }
         }
         OutlinedTextField(
             value = state.query,
@@ -462,6 +471,7 @@ fun ShowDetailScreen(controller: ShowDetailController, onBack: () -> Unit) {
             is ShowDetailUiState.Loaded -> ShowDetailContent(
                 detail = s.detail,
                 onBack = onBack,
+                onRefresh = { controller.refresh() },
                 onPlay = { row ->
                     val fileUri = row.fileUri
                     if (fileUri != null) {
@@ -510,6 +520,7 @@ private fun ShowDetailContent(
     onBack: () -> Unit,
     onPlay: (EpisodeRow) -> Unit,
     onRematch: () -> Unit,
+    onRefresh: () -> Unit = {},
 ) {
     LazyColumn(Modifier.fillMaxSize()) {
         item {
@@ -525,6 +536,13 @@ private fun ShowDetailContent(
                     modifier = Modifier.align(Alignment.TopStart).padding(start = 4.dp, top = 8.dp),
                 ) {
                     Icon(painterResource(R.drawable.ic_arrow_left), contentDescription = "Back")
+                }
+                // Wave 5: manual refresh — re-pull list + force-refresh AniList details.
+                IconButton(
+                    onClick = onRefresh,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(end = 4.dp, top = 8.dp),
+                ) {
+                    Icon(painterResource(R.drawable.ic_history), contentDescription = "Refresh")
                 }
                 Column(
                     Modifier.align(Alignment.BottomStart).padding(20.dp),
@@ -565,10 +583,63 @@ private fun ShowDetailContent(
                 }
             }
         }
+        item { AniListDetailsBlock(detail) }
         items(detail.episodes, key = { it.number }) { row ->
             EpisodeItem(row = row, onClick = { onPlay(row) })
         }
         item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+/**
+ * Wave 5: the six AniList fields, rendered from the Room cache. When nothing
+ * is cached yet (never fetched / offline first open) the block is omitted
+ * entirely — no skeleton, no banner, the rest of the page renders as before.
+ */
+@Composable
+private fun AniListDetailsBlock(detail: ShowDetail) {
+    val facts = UiFormat.detailFacts(detail)
+    val genres = UiFormat.genresLabel(detail.genres)
+    val synopsis = detail.synopsis?.takeIf { it.isNotBlank() }
+    if (facts == null && genres == null && synopsis == null) return
+    var expanded by remember(detail.mediaId) { mutableStateOf(false) }
+    val isLong = synopsis != null && (synopsis.length > 180 || synopsis.count { it == '\n' } >= 3)
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (facts != null) {
+            Text(
+                facts,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        if (genres != null) {
+            Text(
+                genres,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (synopsis != null) {
+            Text(
+                synopsis,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = if (expanded || !isLong) Int.MAX_VALUE else 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (isLong) {
+                TextButton(
+                    onClick = { expanded = !expanded },
+                    contentPadding = PaddingValues(0.dp),
+                ) {
+                    Text(if (expanded) "less" else "more")
+                }
+            }
+        }
     }
 }
 

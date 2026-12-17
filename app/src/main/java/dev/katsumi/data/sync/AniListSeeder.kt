@@ -5,6 +5,7 @@ import dev.katsumi.data.db.EpisodeEntity
 import dev.katsumi.data.db.LibraryDao
 import dev.katsumi.data.db.ProgressEntity
 import dev.katsumi.data.db.ShowEntity
+import dev.katsumi.data.db.upsertShowPreservingDetails
 
 /**
  * First AniList login: pulls the user's anime list and seeds the local match
@@ -25,7 +26,7 @@ class AniListSeeder(
             val media = entry.media ?: continue
             if (!seen.add(entry.mediaId)) continue
             val title = media.title.preferred() ?: "Untitled #${entry.mediaId}"
-            dao.upsertShow(
+            dao.upsertShowPreservingDetails(
                 ShowEntity(
                     mediaId = entry.mediaId,
                     title = title,

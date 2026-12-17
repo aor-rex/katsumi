@@ -181,4 +181,12 @@ interface OutboxDao {
 
     @Query("SELECT COUNT(*) FROM outbox")
     suspend fun count(): Int
+
+    /** Wave 5: pending rows for one show (newest-wins conflict check on re-pull). */
+    @Query("SELECT * FROM outbox WHERE mediaId = :mediaId")
+    suspend fun allForMedia(mediaId: Long): List<OutboxEntity>
+
+    /** Wave 5: remote newer than a pending local change replaces it. */
+    @Query("DELETE FROM outbox WHERE mediaId = :mediaId")
+    suspend fun deleteForMedia(mediaId: Long): Int
 }

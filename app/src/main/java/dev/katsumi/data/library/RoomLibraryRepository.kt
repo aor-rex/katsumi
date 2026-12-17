@@ -1,6 +1,8 @@
 package dev.katsumi.data.library
 
 import dev.katsumi.data.anilist.AniListTracker
+import dev.katsumi.data.details.DetailsRefresher
+import dev.katsumi.data.details.decodeGenres
 import dev.katsumi.data.anilist.ApiResult
 import dev.katsumi.data.db.ContinueRow
 import dev.katsumi.data.db.EpisodeEntity
@@ -9,6 +11,7 @@ import dev.katsumi.data.db.LibraryDao
 import dev.katsumi.data.db.ProgressEntity
 import dev.katsumi.data.db.ShowCardRow
 import dev.katsumi.data.db.ShowEntity
+import dev.katsumi.data.db.upsertShowPreservingDetails
 import dev.katsumi.data.match.Matcher
 import dev.katsumi.data.match.OverrideStore
 import dev.katsumi.data.match.ScanImporter
@@ -28,6 +31,7 @@ class RoomLibraryRepository(
     private val tracker: AniListTracker,
     private val matcher: Matcher = Matcher(),
     private val clock: () -> Long = System::currentTimeMillis,
+    private val details: DetailsRefresher? = null,
 ) : LibraryRepository {
 
     override fun observeReviewItems(): Flow<List<ReviewItem>> =
@@ -64,7 +68,7 @@ class RoomLibraryRepository(
         val now = clock()
         val episode = if (candidate?.format.equals("MOVIE", ignoreCase = true)) 1 else mapping.episode
         if (candidate != null) {
-            dao.upsertShow(
+            dao.upsertShowPreservingDetails(
                 ShowEntity(
                     mediaId = mediaId,
                     title = candidate.title,
@@ -78,7 +82,7 @@ class RoomLibraryRepository(
             )
             dao.upsertEpisodes(listOf(EpisodeEntity(mediaId = mediaId, number = episode)))
         } else if (dao.getShow(mediaId) == null) {
-            dao.upsertShow(ShowEntity(mediaId = mediaId, title = mapping.parsedTitle, updatedAt = now))
+            dao.upsertShowPreservingDetails(ShowEntity(mediaId = mediaId, title = mapping.parsedTitle, updatedAt = now))
             dao.upsertEpisodes(listOf(EpisodeEntity(mediaId = mediaId, number = episode)))
         } else {
             dao.upsertEpisodes(listOf(EpisodeEntity(mediaId = mediaId, number = episode)))
@@ -108,6 +112,14 @@ class RoomLibraryRepository(
 
     override suspend fun importScan(files: List<ScannedFile>) {
         for (file in files) importer.import(file.fileUri, file.fileName, file.parsed)
+    }
+
+    override suspend fun refreshDetailsIfStale(mediaId: Long) {
+        runCatching { details?.refreshIfStale(mediaId, force = false) }
+    }
+
+    override suspend fun refreshDetails(mediaId: Long) {
+        runCatching { details?.refreshIfStale(mediaId, force = true) }
     }
 
     private fun FileMappingEntity.toReviewItem(): ReviewItem = ReviewItem(
@@ -210,6 +222,11 @@ class RoomLibraryRepository(
             currentEpisode = currentEpisode,
             nextEpisode = rowsWithNext.firstOrNull { it.upNext },
             episodes = rowsWithNext,
+            synopsis = show.synopsis,
+            genres = decodeGenres(show.genres),
+            score = show.score?.takeIf { it > 0 },
+            airingStatus = show.airingStatus,
+            studio = show.studio,
         )
     }
 

@@ -41,6 +41,57 @@ data class AniListMedia(
     val isMovie: Boolean get() = format.equals("MOVIE", ignoreCase = true)
 }
 
+/** One studio node of an AniList media entry (Wave 5 detail fetch). */
+@Serializable
+data class AniListStudioNode(val name: String? = null)
+
+/** `studios(isMain: true) { nodes { name } }` payload. */
+@Serializable
+data class AniListStudios(val nodes: List<AniListStudioNode> = emptyList())
+
+/** AniList media detail payload (Wave 5): the six fields the Show page shows. */
+@Serializable
+data class AniListMediaDetail(
+    val id: Long = 0L,
+    val description: String? = null,
+    val genres: List<String> = emptyList(),
+    val meanScore: Int? = null,
+    val status: String? = null,
+    val episodes: Int? = null,
+    val studios: AniListStudios? = null,
+) {
+    /** Main studio name, or null when AniList returned none. */
+    fun mainStudio(): String? = studios?.nodes?.firstOrNull()?.name?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** meanScore 0..100; 0/null means "not scored" and is hidden. */
+    fun score(): Int? = meanScore?.takeIf { it > 0 }
+}
+
+/** Plain-text synopsis: HTML tags stripped, entities decoded, whitespace collapsed. */
+fun cleanSynopsis(raw: String?): String? {
+    if (raw.isNullOrBlank()) return null
+    var text = raw
+    text = text.replace(Regex("(?i)<br\\s*/?>"), "\n")
+    text = text.replace(Regex("(?i)</p>"), "\n")
+    text = text.replace(Regex("<[^>]+>"), "")
+    text = text
+        .replace("&nbsp;", " ")
+        .replace("&quot;", "\"")
+        .replace("&#039;", "'")
+        .replace("&#39;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+    text = text.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
+    return text.trim().takeIf { it.isNotEmpty() }
+}
+
+/** Trims a synopsis for a single-line preview (e.g. `…` after max characters). */
+fun synopsisPreview(text: String, maxChars: Int = 140): String {
+    val flat = text.replace(Regex("\\s+"), " ").trim()
+    return if (flat.length <= maxChars) flat else flat.take(maxChars).trimEnd() + "…"
+}
+
 sealed interface ApiResult<out T> {
     data class Success<T>(val value: T) : ApiResult<T>
     data class Failure(val error: AniListError) : ApiResult<Nothing>

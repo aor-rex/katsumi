@@ -35,4 +35,13 @@ interface LibraryRepository {
 
     /** Imports the results of one scan (resolve + persist each file). */
     suspend fun importScan(files: List<ScannedFile>)
+
+    /**
+     * Wave 5: fetch the six AniList detail fields when the cached copy is
+     * absent or older than 7 days. Silent on failure; never throws.
+     */
+    suspend fun refreshDetailsIfStale(mediaId: Long)
+
+    /** Wave 5: manual refresh — fetch the detail fields ignoring cache age. */
+    suspend fun refreshDetails(mediaId: Long)
 }

@@ -90,6 +90,14 @@ data class ShowDetail(
     val currentEpisode: Int = 0,
     val nextEpisode: EpisodeRow? = null,
     val episodes: List<EpisodeRow> = emptyList(),
+    // ---- Wave 5: cached AniList detail fields (all empty/null until fetched) ----
+    val synopsis: String? = null,
+    val genres: List<String> = emptyList(),
+    /** meanScore 0..100; null or 0 means "not scored" (hidden in the UI). */
+    val score: Int? = null,
+    /** RELEASING / FINISHED / NOT_YET_RELEASED / CANCELLED / HIATUS. */
+    val airingStatus: String? = null,
+    val studio: String? = null,
 )
 
 /** Continue tab item: the most recent in-progress episode. */

@@ -78,9 +78,12 @@ class MigrationTest {
         )
     }
 
+    // Wave 5: the database is now v3; a v1 file migrates 1 -> 2 -> 3. The
+    // Wave 4 MIGRATION_1_2 assertions below still run on the migrated file
+    // (v3 only adds nullable detail columns, checked by Migration23Test).
     private fun openV2(): KatsumiDatabase =
         Room.databaseBuilder(ctx, KatsumiDatabase::class.java, dbName)
-            .addMigrations(KatsumiDatabase.MIGRATION_1_2)
+            .addMigrations(KatsumiDatabase.MIGRATION_1_2, KatsumiDatabase.MIGRATION_2_3)
             .allowMainThreadQueries()
             .build()
 

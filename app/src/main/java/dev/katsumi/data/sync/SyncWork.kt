@@ -33,14 +33,26 @@ class OutboxDrainWorker(
         val token = settings.anilistToken.first()
         if (token.isNullOrBlank()) return Result.success()
         val db = KatsumiDatabase.get(app)
+        val client = AniListClient()
         val syncer = OutboxSyncer(
             queue = RoomOutboxQueue(db.outboxDao()),
-            api = AniListClient(),
+            api = client,
             tokenProvider = { token },
         )
         return when (syncer.drain().outcome) {
             DrainOutcome.RETRY -> Result.retry()
-            else -> Result.success()
+            else -> {
+                // Wave 5: outbox drains first; then re-pull the list (two-way,
+                // newest-change-wins). Silent on failure/offline.
+                val viewerId = settings.anilistViewerId.first()
+                if (viewerId != null) {
+                    runCatching {
+                        ListRepuller(client, AniListSeeder(db.libraryDao()), TwoWaySyncer(db.libraryDao(), db.outboxDao()))
+                            .repull(viewerId, token)
+                    }
+                }
+                Result.success()
+            }
         }
     }
 }

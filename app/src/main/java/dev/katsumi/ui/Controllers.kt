@@ -219,9 +219,11 @@ sealed interface ShowDetailUiState {
 }
 
 class ShowDetailController(
-    repo: LibraryRepository,
-    mediaId: Long,
-    scope: CoroutineScope,
+    private val repo: LibraryRepository,
+    private val mediaId: Long,
+    private val scope: CoroutineScope,
+    /** Wave 5: optional hook that re-pulls the AniList list on manual refresh. */
+    private val onRefresh: (suspend () -> Unit)? = null,
 ) {
     private val _state = MutableStateFlow<ShowDetailUiState>(ShowDetailUiState.Loading)
     val state: StateFlow<ShowDetailUiState> = _state.asStateFlow()
@@ -231,6 +233,17 @@ class ShowDetailController(
             repo.observeShowDetail(mediaId).collect { detail ->
                 _state.value = if (detail == null) ShowDetailUiState.NotFound else ShowDetailUiState.Loaded(detail)
             }
+        }
+        // Wave 5: first open fetches the six AniList fields when the cache is
+        // absent or older than 7 days; fresh cache and failures are silent.
+        scope.launch { runCatching { repo.refreshDetailsIfStale(mediaId) } }
+    }
+
+    /** Manual refresh: re-pull the list (two-way) and force-refresh the details. */
+    fun refresh() {
+        scope.launch {
+            runCatching { repo.refreshDetails(mediaId) }
+            runCatching { onRefresh?.invoke() }
         }
     }
 }
