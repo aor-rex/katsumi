@@ -165,7 +165,12 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         updateController.checkNow(visible = false)
         // Wave 5: re-pull the AniList list at app open when signed in; silent
         // when offline or on failure (local data is never touched on failure).
-        viewModelScope.launch { repullSilently() }
+        // QA follow-up: a plaintext token from an older build is encrypted in
+        // place first (reads already accept legacy plaintext, so no sign-out).
+        viewModelScope.launch {
+            runCatching { settings.migrateLegacyAniListToken() }
+            repullSilently()
+        }
         viewModelScope.launch {
             combine(settings.folderUri, settings.debugFolderPath) { uri, debugPath ->
                 when {
@@ -216,7 +221,10 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                 viewModelScope.launch {
                     val now = System.currentTimeMillis()
                     val expiresAt = redirect.expiresInSeconds?.let { now + it * 1000L }
-                    settings.saveAniListToken(redirect.accessToken, expiresAt)
+                    if (!settings.saveAniListToken(redirect.accessToken, expiresAt)) {
+                        authMessage.value = "AniList sign-in failed — try again"
+                        return@launch
+                    }
                     authMessage.value = "Signed in — pulling your AniList list…"
                     pullListAndSeed(redirect.accessToken)
                 }

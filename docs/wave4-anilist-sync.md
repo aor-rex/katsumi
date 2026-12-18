@@ -11,7 +11,13 @@ Source of truth for behaviour: `docs/spec.md` (Sync, Self-update). QA gate plan:
     (implicit grant, public client — no secret in the app);
   - redirect `katsumi://oauth/anilist#access_token=…&expires_in=…` handled by MainActivity's
     View intent-filter (`katsumi://oauth/anilist`) and `onNewIntent`;
-  - token + expiry stored in DataStore (`SettingsRepository`), sign-out clears everything.
+  - token + expiry stored in DataStore (`SettingsRepository`); the token value is encrypted at rest
+    with AES-256-GCM under an AndroidKeyStore key (`TokenCipher`, `AesGcmTokenCipher`,
+    `AniListTokenCipher`; stored as `enc:v1:<base64(iv||ciphertext)>`) — plaintext is never written.
+    A plaintext token left by an older build still reads through (the reader accepts unprefixed
+    values) and is rewritten encrypted in place on app open and before the drain
+    (`SettingsRepository.migrateLegacyAniListToken`), so nobody is signed out. Sign-out clears
+    everything.
 - **First login pulls the list and seeds match state** (`AniListClient.viewer`,
   `AniListClient.mediaList`, `AniListSeeder`): one show row per list entry
   (title/cover/colour/format/episodes/year), episode rows 1..total, watched progress rows
@@ -71,6 +77,7 @@ Source of truth for behaviour: `docs/spec.md` (Sync, Self-update). QA gate plan:
 | Silent offline / signed out | `OutboxSyncerTest.W4S6_signedOutLeavesRowsUntouchedAndMakesNoCalls`, `W4S7_networkFailureIsSilentAndKeepsTheRow` |
 | 90 req/min throttle still in force | `AniListSyncClientTest.W4A4_saveEntryRespectsTheThrottle` (+ Wave 1 `ThrottleTest` B1–B5, `AniListClientTest.B5`) |
 | OAuth URL + redirect parsing + session expiry | `AniListOAuthTest.W4O1`–`W4O4` |
+| Token encrypted at rest; legacy plaintext migrated without sign-out | `TokenEncryptionTest.W4E1`–`W4E5` |
 | Authenticated viewer/list/save GraphQL + bearer header | `AniListSyncClientTest.W4A1`–`W4A3` |
 | First login pulls list and seeds match state (local wins, idempotent) | `AniListSeederTest.W4L1`–`W4L4` |
 | Version compare (v prefix, pre-release, numeric 0.10 > 0.9, equal/higher/lower, malformed) | `VersionCompareTest.W4V1`–`W4V3` |

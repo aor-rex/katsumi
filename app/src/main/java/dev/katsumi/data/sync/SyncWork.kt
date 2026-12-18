@@ -30,6 +30,8 @@ class OutboxDrainWorker(
     override suspend fun doWork(): Result {
         val app = applicationContext
         val settings = SettingsRepository(app)
+        // QA follow-up: encrypt a legacy plaintext token before using it.
+        runCatching { settings.migrateLegacyAniListToken() }
         val token = settings.anilistToken.first()
         if (token.isNullOrBlank()) return Result.success()
         val db = KatsumiDatabase.get(app)
