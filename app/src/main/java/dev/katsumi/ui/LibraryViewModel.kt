@@ -26,6 +26,7 @@ import dev.katsumi.data.sync.AniListSeeder
 import dev.katsumi.data.sync.ListRepuller
 import dev.katsumi.data.sync.OutboxScheduler
 import dev.katsumi.data.sync.RepullOutcome
+import dev.katsumi.data.sync.SyncClock
 import dev.katsumi.data.sync.TwoWaySyncer
 import dev.katsumi.data.update.UpdateChecker
 import dev.katsumi.data.update.UpdateController
@@ -74,13 +75,15 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     private val db = KatsumiDatabase.get(app)
     private val dao = db.libraryDao()
     private val overrides = OverrideStore(dao)
-    private val client = AniListClient()
+    /** Server−device clock offset learned from AniList HTTP Date headers (QA follow-up 4). */
+    private val syncClock = SyncClock()
+    private val client = AniListClient(onServerTime = { syncClock.observeServerTime(it) })
     private val tracker: AniListTracker = client
     private val syncApi: AniListSyncApi = client
     private val seeder = AniListSeeder(dao)
     private val matcher = Matcher()
     private val detailsRepo = ShowDetailsRepository(dao, client)
-    private val twoWay = TwoWaySyncer(dao, db.outboxDao())
+    private val twoWay = TwoWaySyncer(dao, db.outboxDao(), serverOffsetMs = { syncClock.offsetMs })
     private val repuller = ListRepuller(syncApi, seeder, twoWay)
     val repository: LibraryRepository = RoomLibraryRepository(
         dao = dao,

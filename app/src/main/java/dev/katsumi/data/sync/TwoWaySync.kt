@@ -15,6 +15,10 @@ import dev.katsumi.data.db.upsertShowPreservingDetails
  * Wave 5 two-way sync: apply the AniList list's remote progress to Room.
  *
  * Conflict rule (Rex, 17 Dec 2026): newest change wins.
+ *  - times are compared in AniList's server clock: the local device timestamp is
+ *    shifted by the measured server−device offset and a remote change within
+ *    [SyncClock.TOLERANCE_MS] counts as a tie (QA follow-up 4: a wrong phone
+ *    clock must not make one side always win);
  *  - remote `updatedAt` newer than the local change time -> remote wins: watched
  *    state is written to Room and the show's pending outbox rows (all older than
  *    the remote change) are removed;
@@ -36,6 +40,9 @@ class TwoWaySyncer(
     private val dao: LibraryDao,
     private val outboxDao: OutboxDao,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** `server − device` millis learned from AniList's HTTP Date header (see [SyncClock]). */
+    private val serverOffsetMs: () -> Long = { 0L },
+    private val toleranceMs: Long = SyncClock.TOLERANCE_MS,
 ) {
     suspend fun applyRemote(entries: List<AniListListEntry>): TwoWayResult {
         var result = TwoWayResult()
@@ -59,9 +66,12 @@ class TwoWaySyncer(
                 dao.progressForMedia(entry.mediaId).maxOfOrNull { it.updatedAt } ?: 0L,
                 pending.maxOfOrNull { it.updatedAt } ?: 0L,
             )
-            val stamp = remoteAt ?: clock()
-            if (isNew || remoteAt!! > localAt) {
-                applyProgress(entry, stamp)
+            val offset = serverOffsetMs()
+            // Room/outbox rows stay in the device clock; compare and stamp in
+            // server time so a skewed device clock cannot always win or lose.
+            val stampDevice = remoteAt?.let { it - offset } ?: clock()
+            if (isNew || SyncClock.remoteWins(remoteAt!!, localAt, offset, toleranceMs)) {
+                applyProgress(entry, stampDevice)
                 if (pending.isNotEmpty()) {
                     result = result.copy(outboxCleared = result.outboxCleared + outboxDao.deleteForMedia(entry.mediaId))
                 }

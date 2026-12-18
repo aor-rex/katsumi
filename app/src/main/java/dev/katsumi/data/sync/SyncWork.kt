@@ -35,7 +35,8 @@ class OutboxDrainWorker(
         val token = settings.anilistToken.first()
         if (token.isNullOrBlank()) return Result.success()
         val db = KatsumiDatabase.get(app)
-        val client = AniListClient()
+        val syncClock = SyncClock()
+        val client = AniListClient(onServerTime = { syncClock.observeServerTime(it) })
         val syncer = OutboxSyncer(
             queue = RoomOutboxQueue(db.outboxDao()),
             api = client,
@@ -49,8 +50,12 @@ class OutboxDrainWorker(
                 val viewerId = settings.anilistViewerId.first()
                 if (viewerId != null) {
                     runCatching {
-                        ListRepuller(client, AniListSeeder(db.libraryDao()), TwoWaySyncer(db.libraryDao(), db.outboxDao()))
-                            .repull(viewerId, token)
+                        val twoWay = TwoWaySyncer(
+                            db.libraryDao(),
+                            db.outboxDao(),
+                            serverOffsetMs = { syncClock.offsetMs },
+                        )
+                        ListRepuller(client, AniListSeeder(db.libraryDao()), twoWay).repull(viewerId, token)
                     }
                 }
                 Result.success()

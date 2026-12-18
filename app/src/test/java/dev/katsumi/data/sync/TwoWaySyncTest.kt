@@ -317,6 +317,60 @@ class TwoWaySyncTest {
     }
 
     @Test
+    fun W5T13_slowDeviceClockDoesNotLetStaleRemoteWin() = runBlocking {
+        val day = 24L * 60 * 60 * 1000
+        val slow = TwoWaySyncer(dao, outbox, clock = { now }, serverOffsetMs = { day })
+        seedShow()
+        // Device clock 1 day slow: this local write really happened after the remote change.
+        localProgress(episode = 1, watched = true, at = 1_000L)
+        localProgress(episode = 2, watched = false, positionMs = 50_000L, at = 1_000L)
+
+        val result = slow.applyRemote(listOf(entry(progress = 5, updatedAtSeconds = 50L)))
+
+        assertEquals(0, result.applied)
+        assertEquals(1, result.keptLocal)
+        assertNull(dao.progressFor(154587L, 5))
+        assertEquals(50_000L, dao.progressFor(154587L, 2)!!.positionMs)
+    }
+
+    @Test
+    fun W5T14_fastDeviceClockStillAppliesNewerRemoteAndStampsDeviceTime() = runBlocking {
+        val day = 24L * 60 * 60 * 1000
+        val fast = TwoWaySyncer(dao, outbox, clock = { now }, serverOffsetMs = { -day })
+        seedShow()
+        // Device clock 1 day fast: local write at device 90_000_000 = server 3_600_000.
+        localProgress(episode = 1, watched = true, at = 90_000_000L)
+
+        // Remote change at server 3_650_000 (50 s after the local write) is newer.
+        val result = fast.applyRemote(listOf(entry(progress = 4, updatedAtSeconds = 3_650L)))
+
+        assertEquals(1, result.applied)
+        for (n in 1..4) {
+            val p = dao.progressFor(154587L, n)!!
+            assertTrue("ep $n watched", p.watched)
+            assertEquals(0L, p.positionMs)
+            assertEquals("stored in device time", 3_650_000L + day, p.updatedAt)
+        }
+    }
+
+    @Test
+    fun W5T15_remoteWithinToleranceIsATieLocalKept() = runBlocking {
+        seedShow()
+        localProgress(episode = 1, watched = true, at = 50_000L)
+
+        // Remote newer by 3 s (< 5 s tolerance): tie, local kept.
+        val tie = syncer.applyRemote(listOf(entry(progress = 4, updatedAtSeconds = 53L)))
+        assertEquals(0, tie.applied)
+        assertEquals(1, tie.keptLocal)
+        assertNull(dao.progressFor(154587L, 4))
+
+        // Remote newer by 6 s (> tolerance): applied.
+        val win = syncer.applyRemote(listOf(entry(progress = 4, updatedAtSeconds = 56L)))
+        assertEquals(1, win.applied)
+        assertTrue(dao.progressFor(154587L, 4)!!.watched)
+    }
+
+    @Test
     fun W5T10_offlinePullFailureLeavesLocalDataIntact() = runBlocking {
         seedShow()
         localProgress(episode = 1, watched = true, at = 1_000L)

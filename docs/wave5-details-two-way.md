@@ -46,8 +46,16 @@ Branch base: the Wave 4 head (`feat/wave4-anilist-sync-update`), rebased on `mai
   by the list query; null/0 = unknown.
 - `TwoWaySyncer.applyRemote(entries)` (per unique mediaId):
   - local change time = max(`progress.updatedAt` for the show, pending outbox `updatedAt` for
-    the show);
-  - remote time = `updatedAt * 1000`; unknown → keep local (local data never overwritten);
+    the show); all local rows stay in the device clock;
+  - remote time = `updatedAt * 1000` (AniList server clock); unknown → keep local (local data
+    never overwritten);
+  - clock skew (QA follow-up 4): `SyncClock` learns `server − device` from the HTTP `Date`
+    header of every AniList response (`AniListClient(onServerTime=…)`, wired in
+    `LibraryViewModel` and `OutboxDrainWorker`). Local time is shifted into server time before
+    comparing, the winning remote time is shifted back into device time before it is stamped
+    on Room rows, and a remote change newer by at most `TOLERANCE_MS` (5 s) is a tie (local
+    kept). A device clock set hours or days wrong can no longer make one side always win;
+    with no `Date` header the offset stays 0 (previous behaviour);
   - remote newer → apply: for every episode 1..remote progress write `watched = true`,
     `positionMs = 0`, `updatedAt = remote time`; for every episode beyond the remote
     progress that was watched locally write `watched = false`, `positionMs = 0`; a paused
@@ -96,6 +104,10 @@ Branch base: the Wave 4 head (`feat/wave4-anilist-sync-update`), rebased on `mai
 | remote newer updates episode list + Continue | `TwoWaySyncTest.W5T2` |
 | remote win keeps a paused episode's local resume spot beyond remote progress | `TwoWaySyncTest.W5T11` |
 | remote win clears a locally watched episode beyond remote progress | `TwoWaySyncTest.W5T12` |
+| skewed slow device does not let a stale remote win | `TwoWaySyncTest.W5T13` |
+| skewed fast device still applies a newer remote, stamped in device time | `TwoWaySyncTest.W5T14` |
+| remote within the 5 s tolerance is a tie, beyond it wins | `TwoWaySyncTest.W5T15` |
+| HTTP Date parsed, offset mapped both ways, tolerance boundary, client reports Date header | `ClockSkewTest.W5K1`–`W5K5` |
 | local newer kept | `TwoWaySyncTest.W5T3` |
 | tie keeps local | `TwoWaySyncTest.W5T4` |
 | unknown remote time keeps local (null and 0) | `TwoWaySyncTest.W5T5` |
