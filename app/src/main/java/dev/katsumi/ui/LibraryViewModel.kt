@@ -31,7 +31,10 @@ import dev.katsumi.data.update.UpdateChecker
 import dev.katsumi.data.update.UpdateController
 import dev.katsumi.data.update.UpdateDownloader
 import dev.katsumi.data.update.UpdateInfo
+import dev.katsumi.data.update.ApkSigner
+import dev.katsumi.data.update.PackageManagerApkSigner
 import dev.katsumi.data.update.UpdateInstaller
+import dev.katsumi.data.update.UpdateSignatureGate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -117,6 +120,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     private val updateChecker = UpdateChecker()
     private val updateDownloader = UpdateDownloader()
+    private val updateSigner: ApkSigner = PackageManagerApkSigner(app)
 
     val updateController: UpdateController = UpdateController(
         scope = viewModelScope,
@@ -127,7 +131,9 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         check = { current, pre -> updateChecker.check(current, pre) },
         download = { info, onProgress ->
             val name = info.apkName.ifBlank { "katsumi-${info.version}.apk" }
-            updateDownloader.download(info, File(UpdateInstaller.updatesDir(getApplication()), name), onProgress)
+            val file = updateDownloader.download(info, File(UpdateInstaller.updatesDir(getApplication()), name), onProgress)
+            // QA follow-up: only a release-signed APK is surfaced; a mismatch is deleted silently.
+            UpdateSignatureGate.verifyOrDelete(file, updateSigner)
         },
     )
 
