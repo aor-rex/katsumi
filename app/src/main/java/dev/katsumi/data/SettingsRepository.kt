@@ -2,14 +2,19 @@ package dev.katsumi.data
 
 import android.content.Context
 import android.net.Uri
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.katsumi.data.anilist.AniListSession
+import dev.katsumi.data.anilist.AniListTokenCipher
+import dev.katsumi.data.anilist.TokenCipher
 import dev.katsumi.data.update.UpdateInfo
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.prefs by preferencesDataStore("katsumi")
@@ -18,8 +23,8 @@ private val FOLDER_URI = stringPreferencesKey("media_folder_uri")
 /** Debug-only: filesystem folder seeded by the `dev.katsumi.extra.FOLDER` intent extra. */
 private val DEBUG_FOLDER_PATH = stringPreferencesKey("debug_folder_path")
 
-/** AniList session (Wave 4). */
-private val ANILIST_TOKEN = stringPreferencesKey("anilist_access_token")
+/** AniList session (Wave 4). Token value is ciphertext (`enc:v1:…`) or legacy plaintext. */
+internal val ANILIST_TOKEN = stringPreferencesKey("anilist_access_token")
 private val ANILIST_EXPIRES_AT = longPreferencesKey("anilist_expires_at")
 private val ANILIST_VIEWER_ID = longPreferencesKey("anilist_viewer_id")
 private val ANILIST_VIEWER_NAME = stringPreferencesKey("anilist_viewer_name")
@@ -34,14 +39,20 @@ private val UPDATE_NOTES = stringPreferencesKey("update_notes")
 private val UPDATE_APK_URL = stringPreferencesKey("update_apk_url")
 private val UPDATE_APK_NAME = stringPreferencesKey("update_apk_name")
 
-class SettingsRepository(private val ctx: Context) {
-    private val data: Flow<androidx.datastore.preferences.core.Preferences> = ctx.prefs.data
+class SettingsRepository(
+    private val ctx: Context,
+    private val tokenCipher: TokenCipher = AniListTokenCipher.create(),
+    private val storeOverride: DataStore<Preferences>? = null,
+) {
+    private val ds: DataStore<Preferences> get() = storeOverride ?: ctx.prefs
+    private val data: Flow<Preferences> = ds.data
 
     val folderUri: Flow<Uri?> = data.map { it[FOLDER_URI]?.let(Uri::parse) }
 
     val debugFolderPath: Flow<String?> = data.map { it[DEBUG_FOLDER_PATH] }
 
-    val anilistToken: Flow<String?> = data.map { it[ANILIST_TOKEN] }
+    /** Decrypted AniList token, or null when signed out / undecryptable. */
+    val anilistToken: Flow<String?> = data.map { it.decryptedToken() }
     val anilistViewerId: Flow<Long?> = data.map { it[ANILIST_VIEWER_ID] }
     val anilistViewerName: Flow<String?> = data.map { it[ANILIST_VIEWER_NAME] }
     val anilistListSeeded: Flow<Boolean> = data.map { it[ANILIST_LIST_SEEDED] ?: false }
@@ -61,8 +72,13 @@ class SettingsRepository(private val ctx: Context) {
     }
 
     val anilistSession: Flow<AniListSession?> = data.map { prefs ->
-        val token = prefs[ANILIST_TOKEN] ?: return@map null
+        val token = prefs.decryptedToken() ?: return@map null
         AniListSession(accessToken = token, expiresAtMs = prefs[ANILIST_EXPIRES_AT])
+    }
+
+    private fun Preferences.decryptedToken(): String? {
+        val stored = this[ANILIST_TOKEN] ?: return null
+        return tokenCipher.decrypt(stored)?.takeIf { it.isNotBlank() }
     }
 
     suspend fun setFolder(uri: Uri) {
@@ -70,39 +86,60 @@ class SettingsRepository(private val ctx: Context) {
             uri,
             android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
         )
-        ctx.prefs.edit { it[FOLDER_URI] = uri.toString() }
+        ds.edit { it[FOLDER_URI] = uri.toString() }
     }
 
     suspend fun clearFolder() {
-        ctx.prefs.edit { it.remove(FOLDER_URI) }
+        ds.edit { it.remove(FOLDER_URI) }
     }
 
     suspend fun setDebugFolder(path: String?) {
-        ctx.prefs.edit {
+        ds.edit {
             if (path == null) it.remove(DEBUG_FOLDER_PATH) else it[DEBUG_FOLDER_PATH] = path
         }
     }
 
-    suspend fun saveAniListToken(token: String, expiresAtMs: Long?) {
-        ctx.prefs.edit {
-            it[ANILIST_TOKEN] = token
+    /**
+     * Stores the token encrypted at rest. Returns false (and stores nothing,
+     * never plaintext) when encryption is unavailable.
+     */
+    suspend fun saveAniListToken(token: String, expiresAtMs: Long?): Boolean {
+        val stored = runCatching { tokenCipher.encrypt(token) }.getOrNull()
+            ?.takeIf { it.isNotBlank() && it != token } ?: return false
+        ds.edit {
+            it[ANILIST_TOKEN] = stored
             if (expiresAtMs != null) it[ANILIST_EXPIRES_AT] = expiresAtMs else it.remove(ANILIST_EXPIRES_AT)
         }
+        return true
+    }
+
+    /**
+     * Encrypts a token an older build left in plaintext, in place. Reads already
+     * accept legacy plaintext, so the user stays signed in throughout.
+     * Returns true when a plaintext value was rewritten as ciphertext.
+     */
+    suspend fun migrateLegacyAniListToken(): Boolean {
+        val raw = ds.data.first()[ANILIST_TOKEN] ?: return false
+        if (TokenCipher.isEncrypted(raw)) return false
+        val encrypted = runCatching { tokenCipher.encrypt(raw) }.getOrNull()
+            ?.takeIf { it.isNotBlank() && it != raw } ?: return false
+        ds.edit { it[ANILIST_TOKEN] = encrypted }
+        return true
     }
 
     suspend fun saveAniListViewer(id: Long, name: String) {
-        ctx.prefs.edit {
+        ds.edit {
             it[ANILIST_VIEWER_ID] = id
             it[ANILIST_VIEWER_NAME] = name
         }
     }
 
     suspend fun setListSeeded(seeded: Boolean) {
-        ctx.prefs.edit { it[ANILIST_LIST_SEEDED] = seeded }
+        ds.edit { it[ANILIST_LIST_SEEDED] = seeded }
     }
 
     suspend fun clearAniListSession() {
-        ctx.prefs.edit {
+        ds.edit {
             it.remove(ANILIST_TOKEN)
             it.remove(ANILIST_EXPIRES_AT)
             it.remove(ANILIST_VIEWER_ID)
@@ -112,11 +149,11 @@ class SettingsRepository(private val ctx: Context) {
     }
 
     suspend fun setIncludePrereleases(enabled: Boolean) {
-        ctx.prefs.edit { it[INCLUDE_PRERELEASES] = enabled }
+        ds.edit { it[INCLUDE_PRERELEASES] = enabled }
     }
 
     suspend fun savePendingUpdate(info: UpdateInfo) {
-        ctx.prefs.edit {
+        ds.edit {
             it[UPDATE_VERSION] = info.version
             it[UPDATE_NOTES] = info.notes
             it[UPDATE_APK_URL] = info.apkUrl
@@ -125,7 +162,7 @@ class SettingsRepository(private val ctx: Context) {
     }
 
     suspend fun clearPendingUpdate() {
-        ctx.prefs.edit {
+        ds.edit {
             it.remove(UPDATE_VERSION)
             it.remove(UPDATE_NOTES)
             it.remove(UPDATE_APK_URL)

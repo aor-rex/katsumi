@@ -70,8 +70,14 @@ object UpdateInstaller {
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 
-    /** Opens the system installer; when the unknown-sources permission is missing, opens its settings screen. */
-    fun install(ctx: Context, apk: File): Boolean {
+    /**
+     * Verifies the APK is signed with the release certificate, then opens the
+     * system installer (or the unknown-sources settings screen when its
+     * permission is missing). On any fingerprint mismatch the file is deleted
+     * and nothing happens — silent, no installer intent.
+     */
+    fun install(ctx: Context, apk: File, signer: ApkSigner = PackageManagerApkSigner(ctx)): Boolean {
+        if (UpdateSignatureGate.verifyOrDelete(apk, signer) == null) return false
         return try {
             val intent = if (canInstall(ctx)) installIntent(ctx, apk) else permissionSettingsIntent(ctx)
             ctx.startActivity(intent)

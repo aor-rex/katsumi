@@ -86,12 +86,6 @@ fun cleanSynopsis(raw: String?): String? {
     return text.trim().takeIf { it.isNotEmpty() }
 }
 
-/** Trims a synopsis for a single-line preview (e.g. `…` after max characters). */
-fun synopsisPreview(text: String, maxChars: Int = 140): String {
-    val flat = text.replace(Regex("\\s+"), " ").trim()
-    return if (flat.length <= maxChars) flat else flat.take(maxChars).trimEnd() + "…"
-}
-
 sealed interface ApiResult<out T> {
     data class Success<T>(val value: T) : ApiResult<T>
     data class Failure(val error: AniListError) : ApiResult<Nothing>

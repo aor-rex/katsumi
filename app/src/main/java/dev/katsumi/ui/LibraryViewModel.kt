@@ -26,12 +26,16 @@ import dev.katsumi.data.sync.AniListSeeder
 import dev.katsumi.data.sync.ListRepuller
 import dev.katsumi.data.sync.OutboxScheduler
 import dev.katsumi.data.sync.RepullOutcome
+import dev.katsumi.data.sync.SyncClock
 import dev.katsumi.data.sync.TwoWaySyncer
 import dev.katsumi.data.update.UpdateChecker
 import dev.katsumi.data.update.UpdateController
 import dev.katsumi.data.update.UpdateDownloader
 import dev.katsumi.data.update.UpdateInfo
+import dev.katsumi.data.update.ApkSigner
+import dev.katsumi.data.update.PackageManagerApkSigner
 import dev.katsumi.data.update.UpdateInstaller
+import dev.katsumi.data.update.UpdateSignatureGate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -71,13 +75,15 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     private val db = KatsumiDatabase.get(app)
     private val dao = db.libraryDao()
     private val overrides = OverrideStore(dao)
-    private val client = AniListClient()
+    /** Server−device clock offset learned from AniList HTTP Date headers (QA follow-up 4). */
+    private val syncClock = SyncClock()
+    private val client = AniListClient(onServerTime = { syncClock.observeServerTime(it) })
     private val tracker: AniListTracker = client
     private val syncApi: AniListSyncApi = client
     private val seeder = AniListSeeder(dao)
     private val matcher = Matcher()
     private val detailsRepo = ShowDetailsRepository(dao, client)
-    private val twoWay = TwoWaySyncer(dao, db.outboxDao())
+    private val twoWay = TwoWaySyncer(dao, db.outboxDao(), serverOffsetMs = { syncClock.offsetMs })
     private val repuller = ListRepuller(syncApi, seeder, twoWay)
     val repository: LibraryRepository = RoomLibraryRepository(
         dao = dao,
@@ -117,6 +123,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     private val updateChecker = UpdateChecker()
     private val updateDownloader = UpdateDownloader()
+    private val updateSigner: ApkSigner = PackageManagerApkSigner(app)
 
     val updateController: UpdateController = UpdateController(
         scope = viewModelScope,
@@ -127,7 +134,9 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         check = { current, pre -> updateChecker.check(current, pre) },
         download = { info, onProgress ->
             val name = info.apkName.ifBlank { "katsumi-${info.version}.apk" }
-            updateDownloader.download(info, File(UpdateInstaller.updatesDir(getApplication()), name), onProgress)
+            val file = updateDownloader.download(info, File(UpdateInstaller.updatesDir(getApplication()), name), onProgress)
+            // QA follow-up: only a release-signed APK is surfaced; a mismatch is deleted silently.
+            UpdateSignatureGate.verifyOrDelete(file, updateSigner)
         },
     )
 
@@ -165,7 +174,12 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         updateController.checkNow(visible = false)
         // Wave 5: re-pull the AniList list at app open when signed in; silent
         // when offline or on failure (local data is never touched on failure).
-        viewModelScope.launch { repullSilently() }
+        // QA follow-up: a plaintext token from an older build is encrypted in
+        // place first (reads already accept legacy plaintext, so no sign-out).
+        viewModelScope.launch {
+            runCatching { settings.migrateLegacyAniListToken() }
+            repullSilently()
+        }
         viewModelScope.launch {
             combine(settings.folderUri, settings.debugFolderPath) { uri, debugPath ->
                 when {
@@ -216,7 +230,10 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                 viewModelScope.launch {
                     val now = System.currentTimeMillis()
                     val expiresAt = redirect.expiresInSeconds?.let { now + it * 1000L }
-                    settings.saveAniListToken(redirect.accessToken, expiresAt)
+                    if (!settings.saveAniListToken(redirect.accessToken, expiresAt)) {
+                        authMessage.value = "AniList sign-in failed — try again"
+                        return@launch
+                    }
                     authMessage.value = "Signed in — pulling your AniList list…"
                     pullListAndSeed(redirect.accessToken)
                 }

@@ -10,6 +10,8 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -18,6 +20,14 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
+
+/** Parses an HTTP-date header (RFC 1123, e.g. `Thu, 17 Dec 2026 21:26:54 GMT`) to epoch millis, or null. */
+fun parseHttpDate(value: String?): Long? {
+    if (value.isNullOrBlank()) return null
+    return runCatching {
+        ZonedDateTime.parse(value.trim(), DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli()
+    }.getOrNull()
+}
 
 /** Search seam so the matcher can be tested without a network client. */
 interface AniListTracker {
@@ -37,6 +47,8 @@ class AniListClient(
     private val http: HttpClient = defaultHttpClient(),
     private val endpoint: String = DEFAULT_ENDPOINT,
     private val throttle: Throttle = Throttle(),
+    /** Receives the server time from each response's HTTP Date header (epoch ms). */
+    private val onServerTime: (Long) -> Unit = {},
 ) : AniListTracker, AniListSyncApi, AniListDetailApi {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false }
@@ -112,6 +124,7 @@ class AniListClient(
         } catch (e: Exception) {
             return ApiResult.Failure(AniListError.Network(e.message ?: "network error"))
         }
+        parseHttpDate(response.headers[HttpHeaders.Date])?.let(onServerTime)
         val code = response.status.value
         val text = response.bodyAsText()
         if (code == 429) {

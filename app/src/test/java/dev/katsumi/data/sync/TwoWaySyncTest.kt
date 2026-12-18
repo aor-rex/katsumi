@@ -259,6 +259,118 @@ class TwoWaySyncTest {
     }
 
     @Test
+    fun W5T11_remoteWinKeepsPausedEpisodeResumeSpot() = runBlocking {
+        seedShow()
+        localProgress(episode = 1, watched = true, at = 20_000L)
+        localProgress(episode = 3, watched = false, positionMs = 300_000L, at = 20_000L)
+        outbox.upsert(
+            OutboxEntity(mediaId = 154587L, episode = 3, status = "CURRENT", progress = 2, updatedAt = 20_000L),
+        )
+
+        // Remote wins with progress 2: eps 1-2 completed, ep 3 is beyond it and paused locally.
+        val result = syncer.applyRemote(listOf(entry(progress = 2, updatedAtSeconds = 50L)))
+
+        assertEquals(1, result.applied)
+        assertEquals(1, result.outboxCleared)
+        assertEquals(0, outbox.count())
+        for (n in 1..2) {
+            val p = dao.progressFor(154587L, n)!!
+            assertTrue("ep $n watched", p.watched)
+            assertEquals(0L, p.positionMs)
+        }
+        val ep3 = dao.progressFor(154587L, 3)!!
+        assertFalse("paused ep 3 must stay unwatched", ep3.watched)
+        assertEquals("resume position survives the remote win", 300_000L, ep3.positionMs)
+        assertEquals(1_440_000L, ep3.durationMs)
+        assertEquals(50_000L, ep3.updatedAt)
+        assertNull(dao.progressFor(154587L, 4))
+
+        // Card counts only completed episodes; Continue still offers the paused episode.
+        val card = dao.observeShowCards().first().single()
+        assertEquals(2, card.watchedEpisodes)
+        assertEquals(3, card.currentEpisode)
+        val cont = dao.observeContinueRow().first()!!
+        assertEquals(3, cont.episode)
+        assertEquals(300_000L, cont.positionMs)
+
+        // Same remote entry again is a tie now: nothing re-applied, resume spot intact.
+        val again = syncer.applyRemote(listOf(entry(progress = 2, updatedAtSeconds = 50L)))
+        assertEquals(0, again.applied)
+        assertEquals(1, again.keptLocal)
+        assertEquals(300_000L, dao.progressFor(154587L, 3)!!.positionMs)
+    }
+
+    @Test
+    fun W5T12_remoteWinClearsLocallyWatchedEpisodeBeyondProgress() = runBlocking {
+        seedShow()
+        localProgress(episode = 1, watched = true, at = 20_000L)
+        localProgress(episode = 5, watched = true, positionMs = 0L, at = 20_000L)
+
+        val result = syncer.applyRemote(listOf(entry(progress = 2, updatedAtSeconds = 50L)))
+
+        assertEquals(1, result.applied)
+        val ep5 = dao.progressFor(154587L, 5)!!
+        assertFalse("remote progress wins for completed episodes", ep5.watched)
+        assertEquals(0L, ep5.positionMs)
+        assertEquals(2, dao.observeShowCards().first().single().watchedEpisodes)
+        assertNull(dao.observeContinueRow().first())
+    }
+
+    @Test
+    fun W5T13_slowDeviceClockDoesNotLetStaleRemoteWin() = runBlocking {
+        val day = 24L * 60 * 60 * 1000
+        val slow = TwoWaySyncer(dao, outbox, clock = { now }, serverOffsetMs = { day })
+        seedShow()
+        // Device clock 1 day slow: this local write really happened after the remote change.
+        localProgress(episode = 1, watched = true, at = 1_000L)
+        localProgress(episode = 2, watched = false, positionMs = 50_000L, at = 1_000L)
+
+        val result = slow.applyRemote(listOf(entry(progress = 5, updatedAtSeconds = 50L)))
+
+        assertEquals(0, result.applied)
+        assertEquals(1, result.keptLocal)
+        assertNull(dao.progressFor(154587L, 5))
+        assertEquals(50_000L, dao.progressFor(154587L, 2)!!.positionMs)
+    }
+
+    @Test
+    fun W5T14_fastDeviceClockStillAppliesNewerRemoteAndStampsDeviceTime() = runBlocking {
+        val day = 24L * 60 * 60 * 1000
+        val fast = TwoWaySyncer(dao, outbox, clock = { now }, serverOffsetMs = { -day })
+        seedShow()
+        // Device clock 1 day fast: local write at device 90_000_000 = server 3_600_000.
+        localProgress(episode = 1, watched = true, at = 90_000_000L)
+
+        // Remote change at server 3_650_000 (50 s after the local write) is newer.
+        val result = fast.applyRemote(listOf(entry(progress = 4, updatedAtSeconds = 3_650L)))
+
+        assertEquals(1, result.applied)
+        for (n in 1..4) {
+            val p = dao.progressFor(154587L, n)!!
+            assertTrue("ep $n watched", p.watched)
+            assertEquals(0L, p.positionMs)
+            assertEquals("stored in device time", 3_650_000L + day, p.updatedAt)
+        }
+    }
+
+    @Test
+    fun W5T15_remoteWithinToleranceIsATieLocalKept() = runBlocking {
+        seedShow()
+        localProgress(episode = 1, watched = true, at = 50_000L)
+
+        // Remote newer by 3 s (< 5 s tolerance): tie, local kept.
+        val tie = syncer.applyRemote(listOf(entry(progress = 4, updatedAtSeconds = 53L)))
+        assertEquals(0, tie.applied)
+        assertEquals(1, tie.keptLocal)
+        assertNull(dao.progressFor(154587L, 4))
+
+        // Remote newer by 6 s (> tolerance): applied.
+        val win = syncer.applyRemote(listOf(entry(progress = 4, updatedAtSeconds = 56L)))
+        assertEquals(1, win.applied)
+        assertTrue(dao.progressFor(154587L, 4)!!.watched)
+    }
+
+    @Test
     fun W5T10_offlinePullFailureLeavesLocalDataIntact() = runBlocking {
         seedShow()
         localProgress(episode = 1, watched = true, at = 1_000L)
