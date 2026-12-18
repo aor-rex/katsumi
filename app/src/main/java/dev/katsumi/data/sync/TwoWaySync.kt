@@ -106,13 +106,20 @@ class TwoWaySyncer(
         for (p in existing) if (p.watched || p.positionMs > 0L) numbers += p.episode
         for (n in numbers) {
             val old = byEpisode[n]
+            val watched = n <= progress
+            // Remote progress decides which episodes are completed. A paused
+            // episode beyond it keeps the phone's resume spot (position and
+            // duration) and stays unwatched: completed progress and resume
+            // position are separate meanings, so a remote win never throws
+            // away where the user stopped watching.
+            val keepResume = !watched && old != null && !old.watched && old.positionMs > 0L
             dao.upsertProgress(
                 ProgressEntity(
                     mediaId = entry.mediaId,
                     episode = n,
-                    positionMs = 0L,
+                    positionMs = if (keepResume) old!!.positionMs else 0L,
                     durationMs = old?.durationMs ?: 0L,
-                    watched = n <= progress,
+                    watched = watched,
                     updatedAt = stampMs,
                 ),
             )

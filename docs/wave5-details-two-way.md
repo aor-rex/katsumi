@@ -50,10 +50,13 @@ Branch base: the Wave 4 head (`feat/wave4-anilist-sync-update`), rebased on `mai
   - remote time = `updatedAt * 1000`; unknown → keep local (local data never overwritten);
   - remote newer → apply: for every episode 1..remote progress write `watched = true`,
     `positionMs = 0`, `updatedAt = remote time`; for every episode beyond the remote
-    progress that was watched/in progress locally write `watched = false`, `positionMs = 0`,
-    `updatedAt = remote time`. Missing episode rows 1..total are added (never overwriting an
-    existing episode title). Pending outbox rows for the show (all older than the remote
-    change) are deleted;
+    progress that was watched locally write `watched = false`, `positionMs = 0`; a paused
+    episode beyond the remote progress (locally unwatched with `positionMs > 0`) keeps its
+    local `positionMs` and `durationMs` and stays `watched = false` — completed progress and
+    the resume spot are separate meanings, so a remote win never throws away where the user
+    stopped watching (QA follow-up 3). All touched rows take `updatedAt = remote time`.
+    Missing episode rows 1..total are added (never overwriting an existing episode title).
+    Pending outbox rows for the show (all older than the remote change) are deleted;
   - local newer, tie, or unknown time → keep local; the outbox still pushes;
   - applying a remote value never inserts an outbox row (no push loop).
   - a show the phone does not know yet is created from the list entry (like the first-login
@@ -91,6 +94,8 @@ Branch base: the Wave 4 head (`feat/wave4-anilist-sync-update`), rebased on `mai
 | first open triggers stale check, manual refresh forces + re-pulls, no-cache page, labels | `Wave5DetailsControllerTest.W5C1`–`W5C4` |
 | remote newer applied to Room + show card | `TwoWaySyncTest.W5T1` |
 | remote newer updates episode list + Continue | `TwoWaySyncTest.W5T2` |
+| remote win keeps a paused episode's local resume spot beyond remote progress | `TwoWaySyncTest.W5T11` |
+| remote win clears a locally watched episode beyond remote progress | `TwoWaySyncTest.W5T12` |
 | local newer kept | `TwoWaySyncTest.W5T3` |
 | tie keeps local | `TwoWaySyncTest.W5T4` |
 | unknown remote time keeps local (null and 0) | `TwoWaySyncTest.W5T5` |
