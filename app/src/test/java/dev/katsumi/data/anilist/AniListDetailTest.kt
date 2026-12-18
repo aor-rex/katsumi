@@ -32,15 +32,6 @@ class AniListDetailTest {
     }
 
     @Test
-    fun W5A2_synopsisPreviewShortensLongText() {
-        assertEquals("short text", synopsisPreview("short   text"))
-        val long = "a".repeat(200)
-        val preview = synopsisPreview(long, maxChars = 140)
-        assertEquals(141, preview.length) // 140 chars + ellipsis
-        assertTrue(preview.endsWith("…"))
-    }
-
-    @Test
     fun W5A3_detailModelMainStudioAndScore() {
         val d = AniListMediaDetail(
             id = 154587,

@@ -97,7 +97,7 @@ Branch base: the Wave 4 head (`feat/wave4-anilist-sync-update`), rebased on `mai
 | cached details survive re-seed/scan metadata write | `ShowDetailsSyncTest.W5D8_detailRefreshNeverWipesCacheWhenSeedReruns` |
 | MIGRATION_2_3 v2→v3 rows survive, columns usable, page renders, reopen identity | `Migration23Test.W5M1_…` |
 | MIGRATION v1→v3 chain | `Migration23Test.W5M2_…` |
-| synopsis HTML strip / preview / score / studio | `AniListDetailTest.W5A1`–`W5A3` |
+| synopsis HTML strip / score / studio | `AniListDetailTest.W5A1`, `W5A3` |
 | client detail query + parse, network error mapping | `AniListDetailTest.W5A4`, `W5A5` |
 | first open triggers stale check, manual refresh forces + re-pulls, no-cache page, labels | `Wave5DetailsControllerTest.W5C1`–`W5C4` |
 | remote newer applied to Room + show card | `TwoWaySyncTest.W5T1` |
