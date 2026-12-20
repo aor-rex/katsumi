@@ -56,6 +56,7 @@ class Migration34Test {
                 KatsumiDatabase.MIGRATION_1_2,
                 KatsumiDatabase.MIGRATION_2_3,
                 KatsumiDatabase.MIGRATION_3_4,
+                KatsumiDatabase.MIGRATION_4_5,
             )
             .allowMainThreadQueries()
             .build()

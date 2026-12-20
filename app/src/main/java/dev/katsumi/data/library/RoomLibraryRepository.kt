@@ -3,6 +3,7 @@ package dev.katsumi.data.library
 import dev.katsumi.data.anilist.AniListTracker
 import dev.katsumi.data.details.DetailsRefresher
 import dev.katsumi.data.details.decodeGenres
+import dev.katsumi.data.episodes.EpisodeSynopsisFiller
 import dev.katsumi.data.anilist.ApiResult
 import dev.katsumi.data.db.ContinueRow
 import dev.katsumi.data.db.EpisodeEntity
@@ -32,6 +33,7 @@ class RoomLibraryRepository(
     private val matcher: Matcher = Matcher(),
     private val clock: () -> Long = System::currentTimeMillis,
     private val details: DetailsRefresher? = null,
+    private val synopses: EpisodeSynopsisFiller? = null,
 ) : LibraryRepository {
 
     override fun observeReviewItems(): Flow<List<ReviewItem>> =
@@ -122,6 +124,10 @@ class RoomLibraryRepository(
         runCatching { details?.refreshIfStale(mediaId, force = true) }
     }
 
+    override suspend fun refreshSynopsesIfMissing(mediaId: Long) {
+        runCatching { synopses?.fill(mediaId) }
+    }
+
     private fun FileMappingEntity.toReviewItem(): ReviewItem = ReviewItem(
         fileUri = fileUri,
         fileName = fileName,
@@ -175,7 +181,6 @@ class RoomLibraryRepository(
     ): ShowDetail {
         val progressByEpisode = progress.associateBy { it.episode }
         val mappingByEpisode = mappings.groupBy { it.episode }.mapValues { it.value.first() }
-        val isMovie = episodes.size == 1
         val rows = episodes.sortedBy { it.number }.map { ep ->
             val p = progressByEpisode[ep.number]
             val m = mappingByEpisode[ep.number]
@@ -189,8 +194,9 @@ class RoomLibraryRepository(
                 watched = p?.watched == true,
                 inProgress = p != null && !p.watched && p.positionMs > 0,
                 bannerUrl = ep.bannerUrl,
-                // For a movie the show synopsis is the episode's synopsis.
-                synopsis = if (isMovie) show.synopsis else null,
+                // Per-episode synopsis when the secondary source had one, else
+                // the show's synopsis (AniList exposes none per episode).
+                synopsis = ep.synopsis ?: show.synopsis,
             )
         }
         val nextNumber = rows.firstOrNull { !it.watched }?.number

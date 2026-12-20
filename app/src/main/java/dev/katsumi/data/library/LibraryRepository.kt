@@ -44,4 +44,10 @@ interface LibraryRepository {
 
     /** Wave 5: manual refresh — fetch the detail fields ignoring cache age. */
     suspend fun refreshDetails(mediaId: Long)
+
+    /**
+     * Fills per-episode synopses from the secondary source (Kitsu) when an
+     * episode has none. Silent on failure; a no-op by default.
+     */
+    suspend fun refreshSynopsesIfMissing(mediaId: Long) {}
 }

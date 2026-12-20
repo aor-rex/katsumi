@@ -238,12 +238,16 @@ class ShowDetailController(
         // Wave 5: first open fetches the six AniList fields when the cache is
         // absent or older than 7 days; fresh cache and failures are silent.
         scope.launch { runCatching { repo.refreshDetailsIfStale(mediaId) } }
+        // Per-episode synopses come from the secondary source; silent and only
+        // for episodes that have none yet.
+        scope.launch { runCatching { repo.refreshSynopsesIfMissing(mediaId) } }
     }
 
     /** Manual refresh: re-pull the list (two-way) and force-refresh the details. */
     fun refresh() {
         scope.launch {
             runCatching { repo.refreshDetails(mediaId) }
+            runCatching { repo.refreshSynopsesIfMissing(mediaId) }
             runCatching { onRefresh?.invoke() }
         }
     }

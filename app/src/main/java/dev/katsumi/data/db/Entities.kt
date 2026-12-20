@@ -52,6 +52,8 @@ data class EpisodeEntity(
     val title: String? = null,
     /** AniList streaming-episode thumbnail, cached for the show detail list (v4). */
     val bannerUrl: String? = null,
+    /** Per-episode synopsis from the secondary source (Kitsu), when it has one (v5). */
+    val synopsis: String? = null,
 )
 
 /**

@@ -77,8 +77,9 @@ data class EpisodeRow(
     /** AniList streaming-episode thumbnail, when cached. */
     val bannerUrl: String? = null,
     /**
-     * Episode synopsis. AniList exposes none per episode, so this is only set
-     * for single-episode shows (movies), where the show synopsis is the movie's.
+     * Episode synopsis. AniList exposes none per episode, so this currently
+     * carries the show's synopsis (the only one available); it is a separate
+     * field so a real per-episode source can fill it later without a UI change.
      */
     val synopsis: String? = null,
 )
