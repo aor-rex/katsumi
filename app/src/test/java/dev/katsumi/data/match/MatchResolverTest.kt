@@ -2,9 +2,11 @@ package dev.katsumi.data.match
 
 import dev.katsumi.data.anilist.AniListError
 import dev.katsumi.data.anilist.AniListMedia
+import dev.katsumi.data.anilist.AniListRelationsApi
 import dev.katsumi.data.anilist.AniListTitle
 import dev.katsumi.data.anilist.AniListTracker
 import dev.katsumi.data.anilist.ApiResult
+import dev.katsumi.data.anilist.RelatedEdge
 import dev.katsumi.parser.ParsedMedia
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -51,8 +53,22 @@ class MatchResolverTest {
         group = group,
     )
 
-    private fun hit(id: Long = 154587, romaji: String = "Sousou no Frieren", format: String = "TV") =
-        AniListMedia(id = id, title = AniListTitle(romaji = romaji), format = format)
+    private fun hit(
+        id: Long = 154587,
+        romaji: String = "Sousou no Frieren",
+        format: String = "TV",
+        episodes: Int? = null,
+    ) = AniListMedia(id = id, title = AniListTitle(romaji = romaji), format = format, episodes = episodes)
+
+    private class FakeRelations(
+        private val edges: Map<Long, List<RelatedEdge>>,
+    ) : AniListRelationsApi {
+        val calls = mutableListOf<Long>()
+        override suspend fun mediaRelations(mediaId: Long): ApiResult<List<RelatedEdge>> {
+            calls += mediaId
+            return ApiResult.Success(edges[mediaId] ?: emptyList())
+        }
+    }
 
     @Test
     fun A5_overrideHitAppliesBeforeAniListWithZeroTrackerCalls() = runTest {
@@ -110,6 +126,44 @@ class MatchResolverTest {
             assertTrue(out.candidates.isEmpty())
             assertEquals(1, tracker.calls)
         }
+    }
+
+    @Test
+    fun absoluteNumberBeyondTheShowLandsOnTheSequelEntry() = runTest {
+        val tracker = FakeTracker(ApiResult.Success(listOf(hit(episodes = 12))))
+        val relations = FakeRelations(
+            mapOf(
+                154587L to listOf(
+                    RelatedEdge(
+                        relationType = "SEQUEL",
+                        mediaId = 200L,
+                        episodes = 12,
+                        title = AniListTitle(romaji = "Frieren Season 2"),
+                    ),
+                ),
+            ),
+        )
+        val resolver = MatchResolver(FakeOverrides(), tracker, relations = relations)
+
+        val out = resolver.resolve("Frieren - 15.mkv", parsed(title = "Frieren", episode = 15))
+
+        assertTrue(out is MatchOutcome.AutoMatched)
+        out as MatchOutcome.AutoMatched
+        assertEquals(200L, out.mediaId)
+        assertEquals(3, out.episode) // absolute 15 = entry 2, episode 3 (12 + 3)
+        assertEquals("Frieren Season 2", out.media?.title?.romaji)
+    }
+
+    @Test
+    fun relationFailureKeepsTheOriginalMatch() = runTest {
+        val tracker = FakeTracker(ApiResult.Success(listOf(hit(episodes = 12))))
+        val resolver = MatchResolver(FakeOverrides(), tracker, relations = null)
+
+        val out = resolver.resolve("Frieren - 15.mkv", parsed(title = "Frieren", episode = 15))
+
+        out as MatchOutcome.AutoMatched
+        assertEquals(154587L, out.mediaId)
+        assertEquals(15, out.episode)
     }
 
     @Test

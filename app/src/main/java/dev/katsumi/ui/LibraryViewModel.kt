@@ -89,7 +89,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     val repository: LibraryRepository = RoomLibraryRepository(
         dao = dao,
         overrides = overrides,
-        importer = ScanImporter(dao, MatchResolver(overrides, tracker, matcher)),
+        importer = ScanImporter(dao, MatchResolver(overrides, tracker, matcher, relations = client)),
         tracker = tracker,
         matcher = matcher,
         details = detailsRepo,

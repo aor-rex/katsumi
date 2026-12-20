@@ -1,7 +1,9 @@
 package dev.katsumi.data.match
 
+import dev.katsumi.data.anilist.AniListRelationsApi
 import dev.katsumi.data.anilist.AniListTracker
 import dev.katsumi.data.anilist.ApiResult
+import dev.katsumi.data.anilist.RelatedEdge
 import dev.katsumi.data.db.EpisodeEntity
 import dev.katsumi.data.db.FileMappingEntity
 import dev.katsumi.data.db.LibraryDao
@@ -48,12 +50,29 @@ class OverrideStore(
  * Resolves one parsed file to a match: a saved override always wins and is
  * checked before any AniList request; otherwise the parsed title is searched
  * on AniList and passed to [Matcher].
+ *
+ * When [relations] is supplied, an episode number beyond the matched show's
+ * episode count is normalised against its sequel/prequel chain
+ * ([AbsoluteNumbering]) so an absolute-numbered release lands on the entry that
+ * really contains it.
  */
 class MatchResolver(
     private val overrides: OverrideSource,
     private val tracker: AniListTracker,
     private val matcher: Matcher = Matcher(),
+    private val relations: AniListRelationsApi? = null,
 ) {
+    /** Relations per media id, cached for the life of the resolver (one app session). */
+    private val relationCache = mutableMapOf<Long, List<RelatedEdge>>()
+
+    private suspend fun edgesOf(mediaId: Long): List<RelatedEdge>? {
+        relationCache[mediaId]?.let { return it }
+        return when (val result = relations?.mediaRelations(mediaId)) {
+            is ApiResult.Success -> result.value.also { relationCache[mediaId] = it }
+            else -> null // not fetched / offline: keep the original match this time
+        }
+    }
+
     suspend fun resolve(fileName: String, parsed: ParsedMedia): MatchOutcome {
         overrides.lookup(fileName)?.let { mediaId ->
             return MatchOutcome.AutoMatched(
@@ -64,10 +83,28 @@ class MatchResolver(
             )
         }
         return when (val result = tracker.search(parsed.title)) {
-            is ApiResult.Success -> matcher.match(parsed, result.value)
+            is ApiResult.Success -> normalise(matcher.match(parsed, result.value), parsed)
             is ApiResult.Failure ->
                 MatchOutcome.Review(parsed.title, emptyList(), MatchOutcome.Review.Reason.SEARCH_FAILED)
         }
+    }
+
+    private suspend fun normalise(outcome: MatchOutcome, parsed: ParsedMedia): MatchOutcome {
+        val auto = outcome as? MatchOutcome.AutoMatched ?: return outcome
+        if (relations == null || auto.viaOverride) return outcome
+        val media = auto.media ?: return outcome
+        val total = media.episodes?.takeIf { it > 0 } ?: return outcome
+        if (parsed.episode <= total) return outcome
+        val remap = AbsoluteNumbering.resolve(
+            matched = NumberedEntry(auto.mediaId, total),
+            absoluteEpisode = parsed.episode,
+            edgesOf = ::edgesOf,
+        ) ?: return outcome
+        return auto.copy(
+            mediaId = remap.mediaId,
+            episode = remap.episode,
+            media = remap.edge?.toMedia() ?: auto.media,
+        )
     }
 }
 
