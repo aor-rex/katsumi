@@ -16,6 +16,7 @@ android {
         targetSdk = 36
         versionCode = (project.findProperty("katsumi.versionCode") as String?)?.toInt() ?: 1
         versionName = (project.findProperty("katsumi.versionName") as String?) ?: "0.1.0-alpha"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -84,6 +85,9 @@ dependencies {
     implementation(libs.ktor.client.core)
     implementation(libs.ktor.client.okhttp)
     implementation(libs.kotlinx.serialization.json)
+
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
