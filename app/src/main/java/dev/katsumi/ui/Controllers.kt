@@ -177,8 +177,9 @@ data class LibraryUiState(
 
     val isEmpty: Boolean get() = shows.isEmpty()
 
-    /** "12 shows · 3 need review" */
-    val subtitle: String get() = "${shows.size} shows · $reviewCount need review"
+    /** "12 shows · 3 need review" (singular nouns for 1) */
+    val subtitle: String
+        get() = "${shows.size} ${plural(shows.size, "show")} · $reviewCount need review"
 }
 
 class LibraryController(

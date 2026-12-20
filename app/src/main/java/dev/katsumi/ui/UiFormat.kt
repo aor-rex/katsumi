@@ -8,6 +8,9 @@ import dev.katsumi.data.library.WatchStatus
 import java.util.Locale
 import kotlin.math.roundToInt
 
+/** `1 show` / `2 shows`; regular nouns only. */
+fun plural(count: Int, noun: String): String = if (count == 1) noun else "${noun}s"
+
 /** Pure text formatting for the Wave 2 screens (unit-tested, no Android types). */
 object UiFormat {
 

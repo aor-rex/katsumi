@@ -81,7 +81,7 @@ fun ReviewScreen(vm: LibraryViewModel) {
                 text = if (state.isEmpty) {
                     "Everything matched — nothing to review"
                 } else {
-                    "${state.count} files couldn't auto-match — tap the right show"
+                    "${state.count} ${plural(state.count, "file")} couldn't auto-match — tap the right show"
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
