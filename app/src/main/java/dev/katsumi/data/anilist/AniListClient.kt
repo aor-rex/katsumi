@@ -126,7 +126,13 @@ class AniListClient(
         }
         parseHttpDate(response.headers[HttpHeaders.Date])?.let(onServerTime)
         val code = response.status.value
-        val text = response.bodyAsText()
+        val text = try {
+            response.bodyAsText()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return ApiResult.Failure(AniListError.Network(e.message ?: "network error"))
+        }
         if (code == 429) {
             return ApiResult.Failure(AniListError.RateLimited(response.headers["Retry-After"]?.toLongOrNull()))
         }
