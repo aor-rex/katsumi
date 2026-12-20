@@ -83,10 +83,14 @@ CI `parser-gate` job in `.github/workflows/build.yml` goes red on failure.
 - Upstream: **Parsium (parsium-media) 1.1.1**, MIT —
   `NepiRaw/Parsium`, source commit `4f5250a3f623ee96b83186c677c161573a7d23d6`.
 - Vendored file: `parser-core/src/main/resources/dev/katsumi/parser/parsium.js`
-  (upstream `demo/parsium.browser.js`, with only the trailing ESM `export{...};`
-  rewritten to `globalThis.Parsium={...};`). Provenance, transform and the
-  committed SHA-256 are in `third_party/parsium/` (LICENSE + README + SHA256SUMS);
-  the license is also embedded next to the resource as `PARSIUM-LICENSE.txt`.
+  (upstream `demo/parsium.browser.js`, with the trailing ESM `export{...};`
+  rewritten to `globalThis.Parsium={...};` and one QuickJS-compatibility
+  change: the season/episode range matcher is built with `"gi"` instead of
+  `"gdi"` because the Android QuickJS is older than the `d` flag; the only use
+  of the indices already falls back when they are absent). Provenance,
+  transforms and the committed SHA-256 are in `third_party/parsium/`
+  (LICENSE + README + SHA256SUMS); the license is also embedded next to the
+  resource as `PARSIUM-LICENSE.txt`.
 - JS engine: the Android app embeds QuickJS via
   `app.cash.quickjs:quickjs-android:0.9.2`. The JVM evaluator uses
   `org.graalvm.js:js-language:23.1.2` (pure JVM, x86_64 and aarch64) because

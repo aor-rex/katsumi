@@ -27,4 +27,15 @@ The transformed file is checked in at
 `demo/parsium.browser.js` and replace the trailing `export{...};` with the
 equivalent `globalThis.Parsium={...};`.
 
+## Compatibility patch (Android QuickJS)
+
+One additional byte-level change: the season/episode range matcher is built as
+`new RegExp(..., "gdi")` and the embedded QuickJS in the Android app is older
+than the `d` (hasIndices, ES2022) flag, so creating it throws
+`invalid regular expression flags` and the app crashes on the first scan. The
+flag is changed to `"gi"` (one occurrence, `"gdi"` -> `"gi"`): the only use of
+the indices (`l.indices?.[2]?.[1] ?? g`) already falls back when they are
+absent. The JVM parser gate (GraalJS) runs the same patched bundle and must
+stay 71/71.
+
 SHA-256 of the vendored `parsium.js` is recorded in `SHA256SUMS`.
