@@ -74,6 +74,13 @@ data class EpisodeRow(
     val watched: Boolean = false,
     val inProgress: Boolean = false,
     val upNext: Boolean = false,
+    /** AniList streaming-episode thumbnail, when cached. */
+    val bannerUrl: String? = null,
+    /**
+     * Episode synopsis. AniList exposes none per episode, so this is only set
+     * for single-episode shows (movies), where the show synopsis is the movie's.
+     */
+    val synopsis: String? = null,
 )
 
 /** Show detail: header metadata plus the episode list. */

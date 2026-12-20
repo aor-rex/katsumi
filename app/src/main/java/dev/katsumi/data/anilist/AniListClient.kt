@@ -265,7 +265,7 @@ class AniListClient(
 
         private const val DETAIL_QUERY =
             "query (\$id: Int) { Media(id: \$id) { id description(asHtml: false) genres meanScore status episodes " +
-                "studios(isMain: true) { nodes { name } } } }"
+                "studios(isMain: true) { nodes { name } } streamingEpisodes { title thumbnail url site } } }"
 
         private const val RELATIONS_QUERY =
             "query (\$id: Int) { Media(id: \$id, type: ANIME) { id relations { edges { relationType node { " +

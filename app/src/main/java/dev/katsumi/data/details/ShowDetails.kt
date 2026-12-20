@@ -2,8 +2,10 @@ package dev.katsumi.data.details
 
 import dev.katsumi.data.anilist.AniListDetailApi
 import dev.katsumi.data.anilist.AniListError
+import dev.katsumi.data.anilist.AniListStreamingEpisode
 import dev.katsumi.data.anilist.ApiResult
 import dev.katsumi.data.anilist.cleanSynopsis
+import dev.katsumi.data.db.EpisodeEntity
 import dev.katsumi.data.db.LibraryDao
 
 /**
@@ -33,6 +35,39 @@ fun encodeGenres(genres: List<String>): String? =
 /** Comma-separated room column -> genre list. */
 fun decodeGenres(raw: String?): List<String> =
     raw?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
+
+/** Per-episode metadata AniList exposes: a title and a banner thumbnail. */
+data class EpisodeMeta(val title: String? = null, val bannerUrl: String? = null)
+
+/**
+ * Maps AniList `streamingEpisodes` onto episode numbers. AniList has no
+ * per-episode synopsis, only these titles/thumbnails (the show synopsis is
+ * reused for single-episode movies by the repository).
+ */
+object StreamingEpisodeMap {
+    private val EPISODE_NUMBER = Regex("(?i)\\b(?:episode|ep\\.?|e)\\s*(\\d{1,4})\\b")
+
+    /**
+     * The number comes from the title when it carries one ("Episode 12 - ...");
+     * otherwise the list is taken positionally (entry i = episode i) only when
+     * its size equals the known episode total. Unnumbered extras are skipped.
+     */
+    fun map(streaming: List<AniListStreamingEpisode>, totalEpisodes: Int?): Map<Int, EpisodeMeta> {
+        if (streaming.isEmpty()) return emptyMap()
+        val positional = totalEpisodes != null && totalEpisodes > 0 && streaming.size == totalEpisodes
+        val out = mutableMapOf<Int, EpisodeMeta>()
+        streaming.forEachIndexed { index, ep ->
+            val number = ep.title?.let { EPISODE_NUMBER.find(it)?.groupValues?.get(1)?.toIntOrNull() }
+                ?: (index + 1).takeIf { positional }
+                ?: return@forEachIndexed
+            if (number <= 0) return@forEachIndexed
+            val title = ep.title?.trim()?.takeIf { it.isNotEmpty() }
+            val banner = ep.thumbnail?.trim()?.takeIf { it.isNotEmpty() }
+            if (title != null || banner != null) out[number] = EpisodeMeta(title, banner)
+        }
+        return out
+    }
+}
 
 sealed interface DetailsOutcome {
     /** Fetched from AniList and written to the cache. */
@@ -78,6 +113,23 @@ class ShowDetailsRepository(
                         detailFetchedAt = now,
                     ),
                 )
+                // Episode titles + banners come from streamingEpisodes; merge so a
+                // fetch that only knows one of the two never wipes the other.
+                val meta = StreamingEpisodeMap.map(d.streamingEpisodes, d.episodes ?: show.episodes)
+                if (meta.isNotEmpty()) {
+                    val existing = dao.episodesFor(mediaId).associateBy { it.number }
+                    dao.upsertEpisodes(
+                        meta.map { (number, m) ->
+                            val old = existing[number]
+                            EpisodeEntity(
+                                mediaId = mediaId,
+                                number = number,
+                                title = m.title ?: old?.title,
+                                bannerUrl = m.bannerUrl ?: old?.bannerUrl,
+                            )
+                        },
+                    )
+                }
                 DetailsOutcome.Updated
             }
         }

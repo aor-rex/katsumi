@@ -175,6 +175,7 @@ class RoomLibraryRepository(
     ): ShowDetail {
         val progressByEpisode = progress.associateBy { it.episode }
         val mappingByEpisode = mappings.groupBy { it.episode }.mapValues { it.value.first() }
+        val isMovie = episodes.size == 1
         val rows = episodes.sortedBy { it.number }.map { ep ->
             val p = progressByEpisode[ep.number]
             val m = mappingByEpisode[ep.number]
@@ -187,6 +188,9 @@ class RoomLibraryRepository(
                 resolution = m?.resolution,
                 watched = p?.watched == true,
                 inProgress = p != null && !p.watched && p.positionMs > 0,
+                bannerUrl = ep.bannerUrl,
+                // For a movie the show synopsis is the episode's synopsis.
+                synopsis = if (isMovie) show.synopsis else null,
             )
         }
         val nextNumber = rows.firstOrNull { !it.watched }?.number

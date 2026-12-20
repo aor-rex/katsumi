@@ -49,6 +49,15 @@ data class AniListStudioNode(val name: String? = null)
 @Serializable
 data class AniListStudios(val nodes: List<AniListStudioNode> = emptyList())
 
+/** One AniList streaming episode: a per-episode title and thumbnail when the show has them. */
+@Serializable
+data class AniListStreamingEpisode(
+    val title: String? = null,
+    val thumbnail: String? = null,
+    val url: String? = null,
+    val site: String? = null,
+)
+
 /** AniList media detail payload (Wave 5): the six fields the Show page shows. */
 @Serializable
 data class AniListMediaDetail(
@@ -59,6 +68,8 @@ data class AniListMediaDetail(
     val status: String? = null,
     val episodes: Int? = null,
     val studios: AniListStudios? = null,
+    /** Per-episode titles + thumbnails, when AniList has streaming links for the show. */
+    val streamingEpisodes: List<AniListStreamingEpisode> = emptyList(),
 ) {
     /** Main studio name, or null when AniList returned none. */
     fun mainStudio(): String? = studios?.nodes?.firstOrNull()?.name?.trim()?.takeIf { it.isNotEmpty() }
