@@ -82,6 +82,13 @@ class UiFormatTest {
     }
 
     @Test
+    fun F7_pluralKeepsSingularNouns() {
+        assertEquals("show", plural(1, "show"))
+        assertEquals("shows", plural(2, "show"))
+        assertEquals("files", plural(0, "file"))
+    }
+
+    @Test
     fun F6_clockAndContinueProgress() {
         assertEquals("0m 00s", UiFormat.clock(0))
         assertEquals("7m 12s", UiFormat.clock(432_000))

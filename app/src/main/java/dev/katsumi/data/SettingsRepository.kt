@@ -6,6 +6,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -14,8 +15,10 @@ import dev.katsumi.data.anilist.AniListTokenCipher
 import dev.katsumi.data.anilist.TokenCipher
 import dev.katsumi.data.update.UpdateInfo
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import java.io.IOException
 
 private val Context.prefs by preferencesDataStore("katsumi")
 private val FOLDER_URI = stringPreferencesKey("media_folder_uri")
@@ -45,7 +48,16 @@ class SettingsRepository(
     private val storeOverride: DataStore<Preferences>? = null,
 ) {
     private val ds: DataStore<Preferences> get() = storeOverride ?: ctx.prefs
-    private val data: Flow<Preferences> = ds.data
+
+    /**
+     * Preferences flow that never crashes the app: an unreadable/corrupt store
+     * (IOException, e.g. disk full or a damaged file) falls back to empty
+     * preferences, so every consumer sees defaults instead of an uncaught
+     * exception in a coroutine. Any other failure still propagates.
+     */
+    private val data: Flow<Preferences> = ds.data.catch { e ->
+        if (e is IOException) emit(emptyPreferences()) else throw e
+    }
 
     val folderUri: Flow<Uri?> = data.map { it[FOLDER_URI]?.let(Uri::parse) }
 
@@ -119,7 +131,7 @@ class SettingsRepository(
      * Returns true when a plaintext value was rewritten as ciphertext.
      */
     suspend fun migrateLegacyAniListToken(): Boolean {
-        val raw = ds.data.first()[ANILIST_TOKEN] ?: return false
+        val raw = data.first()[ANILIST_TOKEN] ?: return false
         if (TokenCipher.isEncrypted(raw)) return false
         val encrypted = runCatching { tokenCipher.encrypt(raw) }.getOrNull()
             ?.takeIf { it.isNotBlank() && it != raw } ?: return false

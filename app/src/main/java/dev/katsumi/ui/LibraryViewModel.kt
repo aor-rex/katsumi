@@ -36,6 +36,7 @@ import dev.katsumi.data.update.ApkSigner
 import dev.katsumi.data.update.PackageManagerApkSigner
 import dev.katsumi.data.update.UpdateInstaller
 import dev.katsumi.data.update.UpdateSignatureGate
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -161,6 +162,14 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     val scan: StateFlow<ScanState> = _scan.asStateFlow()
     private var current: Source? = null
 
+    /**
+     * Last source whose scan actually finished. It is set only after the scan
+     * completes: [collectLatest] cancels an in-flight scan on the next
+     * DataStore emission, and marking the source early would make the
+     * restarted collector skip it and leave the library empty forever.
+     */
+    private var scanned: Source? = null
+
     init {
         // Wave 4: background sync + daily update check scheduling; silent launch check.
         runCatching { OutboxScheduler.schedule(getApplication()) }
@@ -176,7 +185,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         // when offline or on failure (local data is never touched on failure).
         // QA follow-up: a plaintext token from an older build is encrypted in
         // place first (reads already accept legacy plaintext, so no sign-out).
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             runCatching { settings.migrateLegacyAniListToken() }
             repullSilently()
         }
@@ -191,11 +200,13 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                 when {
                     source == null -> {
                         current = null
+                        scanned = null
                         _scan.value = ScanState.NoFolder
                     }
-                    source != current -> {
+                    source != scanned -> {
                         current = source
                         runScan(source)
+                        scanned = source
                     }
                 }
             }
@@ -227,10 +238,13 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     fun handleOAuthRedirect(uri: Uri) {
         when (val redirect = AniListOAuth.parseRedirect(uri.toString())) {
             is AniListOAuth.Redirect.Token -> {
-                viewModelScope.launch {
+                viewModelScope.launch(Dispatchers.IO) {
                     val now = System.currentTimeMillis()
                     val expiresAt = redirect.expiresInSeconds?.let { now + it * 1000L }
-                    if (!settings.saveAniListToken(redirect.accessToken, expiresAt)) {
+                    // A storage failure must surface as a message, never as a crash.
+                    val saved = runCatching { settings.saveAniListToken(redirect.accessToken, expiresAt) }
+                        .getOrDefault(false)
+                    if (!saved) {
                         authMessage.value = "AniList sign-in failed — try again"
                         return@launch
                     }
@@ -252,35 +266,43 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Manual re-pull of the AniList list (two-way) + outbox kick. */
     fun syncNow() {
-        viewModelScope.launch {
-            val token = settings.anilistToken.first()
-            if (token.isNullOrBlank()) {
-                authMessage.value = "Sign in with AniList first"
-                return@launch
-            }
-            runCatching { OutboxScheduler.kick(getApplication()) }
-            val viewerId = viewerIdFor(token)
-            if (viewerId == null) {
-                authMessage.value = "Signed in, but AniList did not answer — try again"
-                return@launch
-            }
-            syncing.value = true
+        // Off the main thread: seeding/matching touches many Room rows.
+        viewModelScope.launch(Dispatchers.IO) {
             try {
-                when (val out = repuller.repull(viewerId, token)) {
-                    is RepullOutcome.Applied -> authMessage.value = "Synced with AniList"
-                    is RepullOutcome.Failed ->
-                        authMessage.value = "Signed in, but the list pull failed: ${out.error.userMessage()}"
-                    RepullOutcome.SignedOut -> authMessage.value = "Sign in with AniList first"
+                val token = settings.anilistToken.first()
+                if (token.isNullOrBlank()) {
+                    authMessage.value = "Sign in with AniList first"
+                    return@launch
                 }
-            } finally {
+                runCatching { OutboxScheduler.kick(getApplication()) }
+                val viewerId = viewerIdFor(token)
+                if (viewerId == null) {
+                    authMessage.value = "Signed in, but AniList did not answer — try again"
+                    return@launch
+                }
+                syncing.value = true
+                try {
+                    when (val out = repuller.repull(viewerId, token)) {
+                        is RepullOutcome.Applied -> authMessage.value = "Synced with AniList"
+                        is RepullOutcome.Failed ->
+                            authMessage.value = "Signed in, but the list pull failed: ${out.error.userMessage()}"
+                        RepullOutcome.SignedOut -> authMessage.value = "Sign in with AniList first"
+                    }
+                } finally {
+                    syncing.value = false
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 syncing.value = false
+                authMessage.value = "Sync failed: ${e.message ?: "unknown error"}"
             }
         }
     }
 
     /** Wave 5 manual refresh on Library / Show detail: re-pull, silent on failure. */
     fun refreshFromAniList() {
-        viewModelScope.launch { repullSilently() }
+        viewModelScope.launch(Dispatchers.IO) { repullSilently() }
     }
 
     /**
@@ -289,16 +311,23 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
      * AniList answered; offline/failure is silent and leaves Room untouched.
      */
     private suspend fun repullSilently(): Boolean {
-        val token = settings.anilistToken.first()?.takeIf { it.isNotBlank() } ?: return false
-        val viewerId = viewerIdFor(token) ?: return false
-        syncing.value = true
         return try {
-            when (repuller.repull(viewerId, token)) {
-                is RepullOutcome.Applied -> true
-                else -> false
+            val token = settings.anilistToken.first()?.takeIf { it.isNotBlank() } ?: return false
+            val viewerId = viewerIdFor(token) ?: return false
+            syncing.value = true
+            try {
+                when (repuller.repull(viewerId, token)) {
+                    is RepullOutcome.Applied -> true
+                    else -> false
+                }
+            } finally {
+                syncing.value = false
             }
-        } finally {
-            syncing.value = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Silent re-pull: offline, storage or DB failure leaves local data as is.
+            false
         }
     }
 
@@ -336,6 +365,10 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            authMessage.value = "Signed in, but the list pull failed: ${e.message ?: "unknown error"}"
         } finally {
             syncing.value = false
         }
@@ -366,9 +399,12 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         // review queue). Runs off the main thread; the library/review Flows update
         // as each row lands.
         viewModelScope.launch(Dispatchers.IO) {
-            repository.importScan(
-                files.map { ScannedFile(fileUri = it.uri.toString(), fileName = it.name, parsed = it.parsed) },
-            )
+            // A per-file or DB failure must not take the app down mid-scan.
+            runCatching {
+                repository.importScan(
+                    files.map { ScannedFile(fileUri = it.uri.toString(), fileName = it.name, parsed = it.parsed) },
+                )
+            }
         }
     }
 }

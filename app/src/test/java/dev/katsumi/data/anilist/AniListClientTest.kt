@@ -7,6 +7,8 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
+import io.ktor.utils.io.ByteChannel
+import java.io.IOException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -86,6 +88,24 @@ class AniListClientTest {
         val error = (client.search("Frieren") as ApiResult.Failure).error
         assertTrue(error is AniListError.GraphQl)
         assertEquals(listOf("Validation error"), (error as AniListError.GraphQl).messages)
+    }
+
+    @Test
+    fun bodyReadFailureMapsToNetworkError() = runTest {
+        val engine = MockEngine {
+            val channel = ByteChannel(autoFlush = true)
+            channel.cancel(IOException("connection reset"))
+            respond(content = channel, status = HttpStatusCode.OK, headers = jsonHeaders)
+        }
+        val client = AniListClient(
+            http = HttpClient(engine) { expectSuccess = false },
+            throttle = Throttle(limit = 90, windowMs = 60_000L),
+        )
+        val result = client.search("Frieren")
+        assertTrue(result is ApiResult.Failure)
+        val error = (result as ApiResult.Failure).error
+        assertTrue(error is AniListError.Network)
+        assertEquals("connection reset", (error as AniListError.Network).message)
     }
 
     @Test
