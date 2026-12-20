@@ -104,6 +104,9 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     private val syncing = MutableStateFlow(false)
     private val authMessage = MutableStateFlow<String?>(null)
 
+    /** True while an AniList re-pull / sync runs (drives pull-to-refresh). */
+    val syncingState: StateFlow<Boolean> = syncing.asStateFlow()
+
     val account: StateFlow<AccountUiState> = combine(
         settings.anilistToken,
         settings.anilistViewerName,
