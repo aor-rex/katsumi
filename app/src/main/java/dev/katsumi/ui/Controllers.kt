@@ -48,6 +48,8 @@ data class ReviewQueueUiState(
 class ReviewQueueController(
     private val repo: LibraryRepository,
     private val scope: CoroutineScope,
+    /** Local-only library: manual AniList search is unavailable when true. */
+    private val localOnly: () -> Boolean = { false },
 ) {
     private val _state = MutableStateFlow(ReviewQueueUiState())
     val state: StateFlow<ReviewQueueUiState> = _state.asStateFlow()
@@ -93,6 +95,19 @@ class ReviewQueueController(
         val search = _state.value.search as? ManualSearchState.Open ?: return
         val query = search.query.trim()
         if (query.isEmpty() || search.loading) return
+        if (localOnly()) {
+            _state.update { current ->
+                val open = current.search as? ManualSearchState.Open ?: return@update current
+                current.copy(
+                    search = open.copy(
+                        loading = false,
+                        error = "Local-only library — AniList search is off",
+                        searched = true,
+                    ),
+                )
+            }
+            return
+        }
         _state.update { current ->
             val open = current.search as? ManualSearchState.Open ?: return@update current
             current.copy(search = open.copy(loading = true, error = null))

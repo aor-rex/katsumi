@@ -277,4 +277,24 @@ class ReviewQueueControllerTest {
         assertEquals(ReviewReason.SEARCH_FAILED, items[1].reason)
         assertEquals("parsed: title \"Unknown Show\" · ep 2 · no candidates", UiFormat.parseLine(items[0]))
     }
+
+    @Test
+    fun R11_localOnlyBlocksManualSearchWithoutCallingTheRepository() = runTest {
+        val repo = FakeLibraryRepository()
+        repo.reviewItems.value = listOf(item(uri = "u1"))
+        val controller = ReviewQueueController(repo, backgroundScope, localOnly = { true })
+        runCurrent()
+
+        controller.openSearch("u1")
+        controller.updateQuery("Frieren")
+        controller.submitSearch()
+        runCurrent()
+
+        val search = controller.state.value.search as ManualSearchState.Open
+        assertTrue(search.searched)
+        assertFalse(search.loading)
+        assertTrue(search.error.orEmpty().contains("Local-only"))
+        assertTrue(search.results.isEmpty())
+        assertTrue(repo.searchQueries.isEmpty())
+    }
 }

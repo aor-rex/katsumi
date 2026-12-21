@@ -42,6 +42,9 @@ only.
   two-way newest-change-wins sync with server-clock correction.
 - **Self-update**: checks GitHub Releases, verifies the APK is signed with the
   release certificate, installs through the system installer.
+- **Local-only library switch** (Settings → Library): turns off every
+  AniList/Kitsu call — matching, sync, details, search. Scans, playback,
+  progress and saved overrides keep working on the device.
 
 ## Install
 

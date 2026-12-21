@@ -129,6 +129,25 @@ class MatchResolverTest {
     }
 
     @Test
+    fun localOnlySkipsAniListButStillAppliesOverrides() = runTest {
+        val tracker = FakeTracker(ApiResult.Success(listOf(hit())))
+        val resolver = MatchResolver(FakeOverrides(), tracker, localOnly = { true })
+
+        val out = resolver.resolve("Frieren - 07.mkv", parsed())
+
+        out as MatchOutcome.Review
+        assertEquals(MatchOutcome.Review.Reason.LOCAL_ONLY, out.reason)
+        assertEquals(0, tracker.calls)
+
+        // A saved override is local data and still wins.
+        val overrideResolver = MatchResolver(FakeOverrides(mapOf("show 01" to 555L)), tracker, localOnly = { true })
+        val overrideOut = overrideResolver.resolve("Show - 01.mkv", parsed(title = "Show", episode = 1))
+        overrideOut as MatchOutcome.AutoMatched
+        assertEquals(555L, overrideOut.mediaId)
+        assertEquals(0, tracker.calls)
+    }
+
+    @Test
     fun absoluteNumberBeyondTheShowLandsOnTheSequelEntry() = runTest {
         val tracker = FakeTracker(ApiResult.Success(listOf(hit(episodes = 12))))
         val relations = FakeRelations(

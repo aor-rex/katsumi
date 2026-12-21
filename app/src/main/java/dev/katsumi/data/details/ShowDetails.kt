@@ -92,9 +92,12 @@ class ShowDetailsRepository(
     private val dao: LibraryDao,
     private val api: AniListDetailApi,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** Local-only library: when false, no AniList detail call is made. */
+    private val enabled: () -> Boolean = { true },
 ) : DetailsRefresher {
 
     override suspend fun refreshIfStale(mediaId: Long, force: Boolean): DetailsOutcome {
+        if (!enabled()) return DetailsOutcome.Fresh
         val now = clock()
         val show = dao.getShow(mediaId) ?: return DetailsOutcome.NoShow
         if (!force && !DetailsPolicy.isStale(show.detailFetchedAt, now)) return DetailsOutcome.Fresh

@@ -19,9 +19,12 @@ interface EpisodeSynopsisSource {
 class EpisodeSynopsisFiller(
     private val dao: LibraryDao,
     private val source: EpisodeSynopsisSource,
+    /** Local-only library: when false, the source is never called. */
+    private val enabled: () -> Boolean = { true },
 ) {
     /** Returns how many episode rows were written. */
     suspend fun fill(mediaId: Long): Int {
+        if (!enabled()) return 0
         val show = dao.getShow(mediaId) ?: return 0
         val episodes = dao.episodesFor(mediaId)
         if (episodes.isEmpty() || episodes.none { it.synopsis.isNullOrBlank() }) return 0

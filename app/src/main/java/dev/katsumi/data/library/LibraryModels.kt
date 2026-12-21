@@ -24,7 +24,7 @@ data class MatchCandidate(
 )
 
 /** Why a file is in the review queue (mirrors MatchOutcome.Review.Reason). */
-enum class ReviewReason { AMBIGUOUS, NO_RESULTS, SEARCH_FAILED }
+enum class ReviewReason { AMBIGUOUS, NO_RESULTS, SEARCH_FAILED, LOCAL_ONLY }
 
 /** One unmatched scanned file waiting for the user's pick. */
 data class ReviewItem(

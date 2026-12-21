@@ -72,5 +72,9 @@ class SettingsRepositoryTest {
         val repo = SettingsRepository(ctx, storeOverride = FakeDataStore())
         repo.setIncludePrereleases(true)
         assertTrue(repo.includePrereleases.first())
+
+        assertFalse(repo.localOnly.first())
+        repo.setLocalOnly(true)
+        assertTrue(repo.localOnly.first())
     }
 }

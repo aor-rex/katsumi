@@ -212,18 +212,28 @@ private fun SettingsList(vm: LibraryViewModel, onOpen: (SettingsPage) -> Unit) {
 private fun SettingsAccountPage(vm: LibraryViewModel, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val account by vm.account.collectAsStateWithLifecycle()
+    val localOnly by vm.localOnly.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
     Column(Modifier.fillMaxSize()) {
         PageHeader("Account", onBack)
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("AniList", style = MaterialTheme.typography.titleMedium)
+            if (localOnly) {
+                Text(
+                    "Local-only library is on (Settings → Library) — sign-in and sync are paused.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             if (!account.signedIn) {
                 Text(
                     "Sign in to pull your AniList list and sync your watch progress.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Button(onClick = { openAniListAuth(ctx, vm.authorizeUrl()) }) { Text("Sign in with AniList") }
+                Button(onClick = { openAniListAuth(ctx, vm.authorizeUrl()) }, enabled = !localOnly) {
+                    Text("Sign in with AniList")
+                }
             } else {
                 Text(
                     "Signed in${account.viewerName?.let { " as $it" } ?: ""}",
@@ -235,7 +245,7 @@ private fun SettingsAccountPage(vm: LibraryViewModel, onBack: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { vm.syncNow() }, enabled = !account.syncing) {
+                    Button(onClick = { vm.syncNow() }, enabled = !account.syncing && !localOnly) {
                         Text(if (account.syncing) "Syncing…" else "Sync now")
                     }
                     OutlinedButton(onClick = { vm.signOut() }) { Text("Sign out") }
@@ -299,6 +309,7 @@ private fun SettingsLibraryPage(vm: LibraryViewModel, debuggable: Boolean, onBac
     val folder by vm.folderUri.collectAsStateWithLifecycle()
     val state by vm.scan.collectAsStateWithLifecycle()
     val libraryState by vm.library.state.collectAsStateWithLifecycle()
+    val localOnly by vm.localOnly.collectAsStateWithLifecycle()
     val picker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree(),
     ) { uri -> if (uri != null) vm.setFolder(uri) }
@@ -317,6 +328,17 @@ private fun SettingsLibraryPage(vm: LibraryViewModel, debuggable: Boolean, onBac
                 "${libraryState.matchedFiles} matched · ${libraryState.reviewCount} unmatched (need review)",
                 style = MaterialTheme.typography.bodyMedium,
             )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Local-only library", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "No AniList matching, sync, details or search. Scans, playback and saved overrides still work.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = localOnly, onCheckedChange = vm::setLocalOnly)
+            }
         }
     }
 }

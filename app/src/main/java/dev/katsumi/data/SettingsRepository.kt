@@ -36,6 +36,9 @@ private val ANILIST_LIST_SEEDED = booleanPreferencesKey("anilist_list_seeded")
 /** Pre-release channel opt-in (Wave 4 self-update). */
 private val INCLUDE_PRERELEASES = booleanPreferencesKey("include_prereleases")
 
+/** Local-only library: no AniList/Kitsu calls (matching, sync, details, search). */
+private val LOCAL_ONLY = booleanPreferencesKey("local_only")
+
 /** Update found by the daily worker, shown on the About card. */
 private val UPDATE_VERSION = stringPreferencesKey("update_version")
 private val UPDATE_NOTES = stringPreferencesKey("update_notes")
@@ -70,6 +73,9 @@ class SettingsRepository(
     val anilistListSeeded: Flow<Boolean> = data.map { it[ANILIST_LIST_SEEDED] ?: false }
 
     val includePrereleases: Flow<Boolean> = data.map { it[INCLUDE_PRERELEASES] ?: false }
+
+    /** When true the library never talks to AniList or Kitsu. */
+    val localOnly: Flow<Boolean> = data.map { it[LOCAL_ONLY] ?: false }
 
     /** Pending update stored by the daily worker, or null. */
     val pendingUpdate: Flow<UpdateInfo?> = data.map { prefs ->
@@ -162,6 +168,10 @@ class SettingsRepository(
 
     suspend fun setIncludePrereleases(enabled: Boolean) {
         ds.edit { it[INCLUDE_PRERELEASES] = enabled }
+    }
+
+    suspend fun setLocalOnly(enabled: Boolean) {
+        ds.edit { it[LOCAL_ONLY] = enabled }
     }
 
     suspend fun savePendingUpdate(info: UpdateInfo) {

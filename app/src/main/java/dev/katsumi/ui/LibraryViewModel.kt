@@ -77,6 +77,11 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     private val db = KatsumiDatabase.get(app)
     private val dao = db.libraryDao()
+
+    /** Local-only library switch: no AniList/Kitsu calls anywhere when true. */
+    val localOnly: StateFlow<Boolean> =
+        settings.localOnly.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     private val overrides = OverrideStore(dao)
     /** Server−device clock offset learned from AniList HTTP Date headers (QA follow-up 4). */
     private val syncClock = SyncClock()
@@ -85,15 +90,18 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     private val syncApi: AniListSyncApi = client
     private val seeder = AniListSeeder(dao)
     private val matcher = Matcher()
-    private val detailsRepo = ShowDetailsRepository(dao, client)
+    private val detailsRepo = ShowDetailsRepository(dao, client, enabled = { !localOnly.value })
     /** Keyless secondary source for per-episode synopses (AniList has none). */
-    private val synopsisFiller = EpisodeSynopsisFiller(dao, KitsuClient())
+    private val synopsisFiller = EpisodeSynopsisFiller(dao, KitsuClient(), enabled = { !localOnly.value })
     private val twoWay = TwoWaySyncer(dao, db.outboxDao(), serverOffsetMs = { syncClock.offsetMs })
     private val repuller = ListRepuller(syncApi, seeder, twoWay)
     val repository: LibraryRepository = RoomLibraryRepository(
         dao = dao,
         overrides = overrides,
-        importer = ScanImporter(dao, MatchResolver(overrides, tracker, matcher, relations = client)),
+        importer = ScanImporter(
+            dao,
+            MatchResolver(overrides, tracker, matcher, relations = client, localOnly = { localOnly.value }),
+        ),
         tracker = tracker,
         matcher = matcher,
         details = detailsRepo,
@@ -101,7 +109,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     )
 
     val library = LibraryController(repository, viewModelScope)
-    val review = ReviewQueueController(repository, viewModelScope)
+    val review = ReviewQueueController(repository, viewModelScope, localOnly = { localOnly.value })
     val continueWatching = ContinueController(repository, viewModelScope)
 
     // ---------------------------------------------------------------- Wave 4
@@ -277,6 +285,10 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         // Off the main thread: seeding/matching touches many Room rows.
         viewModelScope.launch(Dispatchers.IO) {
             try {
+                if (localOnly.value) {
+                    authMessage.value = "Local-only library is on"
+                    return@launch
+                }
                 val token = settings.anilistToken.first()
                 if (token.isNullOrBlank()) {
                     authMessage.value = "Sign in with AniList first"
@@ -319,6 +331,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
      * AniList answered; offline/failure is silent and leaves Room untouched.
      */
     private suspend fun repullSilently(): Boolean {
+        if (localOnly.value) return false
         return try {
             val token = settings.anilistToken.first()?.takeIf { it.isNotBlank() } ?: return false
             val viewerId = viewerIdFor(token) ?: return false
@@ -386,6 +399,10 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setIncludePrereleases(enabled: Boolean) {
         viewModelScope.launch { settings.setIncludePrereleases(enabled) }
+    }
+
+    fun setLocalOnly(enabled: Boolean) {
+        viewModelScope.launch { settings.setLocalOnly(enabled) }
     }
 
     fun checkUpdates() {

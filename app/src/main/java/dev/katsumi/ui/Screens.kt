@@ -168,6 +168,8 @@ private fun ReviewCard(
                             "No AniList match — search manually"
                         dev.katsumi.data.library.ReviewReason.AMBIGUOUS ->
                             "No candidate stored — search manually"
+                        dev.katsumi.data.library.ReviewReason.LOCAL_ONLY ->
+                            "Local-only library — AniList matching is off"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

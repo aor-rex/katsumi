@@ -19,7 +19,7 @@ sealed interface MatchOutcome {
         val candidates: List<ScoredCandidate>,
         val reason: Reason,
     ) : MatchOutcome {
-        enum class Reason { AMBIGUOUS, NO_RESULTS, SEARCH_FAILED }
+        enum class Reason { AMBIGUOUS, NO_RESULTS, SEARCH_FAILED, LOCAL_ONLY }
     }
 }
 
