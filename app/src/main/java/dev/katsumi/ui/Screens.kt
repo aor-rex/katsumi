@@ -44,6 +44,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -120,6 +121,7 @@ fun ReviewScreen(vm: LibraryViewModel) {
                         onSubmitSearch = vm.review::submitSearch,
                         onCancelSearch = vm.review::cancelSearch,
                         onPickSearchResult = vm.review::pickSearchResult,
+                        onDisableLocalOnly = { vm.setLocalOnly(false) },
                     )
                 }
                 item { AutoMatchedFooter(state.autoMatchedFiles) }
@@ -138,6 +140,7 @@ private fun ReviewCard(
     onSubmitSearch: () -> Unit,
     onCancelSearch: () -> Unit,
     onPickSearchResult: (MatchCandidate) -> Unit,
+    onDisableLocalOnly: () -> Unit,
 ) {
     ElevatedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -175,7 +178,11 @@ private fun ReviewCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (search == null) {
+            if (item.reason == dev.katsumi.data.library.ReviewReason.LOCAL_ONLY) {
+                TextButton(onClick = onDisableLocalOnly, modifier = Modifier.fillMaxWidth()) {
+                    Text("turn off local-only mode to match this")
+                }
+            } else if (search == null) {
                 TextButton(onClick = onOpenSearch, modifier = Modifier.fillMaxWidth()) {
                     Text("neither? search manually →")
                 }
@@ -304,7 +311,7 @@ private fun AutoMatchedFooter(autoMatchedFiles: Int) {
     ElevatedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                "AUTO-MATCHED $autoMatchedFiles FILES ✓",
+                "$autoMatchedFiles ${plural(autoMatchedFiles, "file")} auto-matched ✓",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold,
@@ -490,6 +497,8 @@ fun ShowDetailScreen(controller: ShowDetailController, onBack: () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
+    // Reopening the page retries a fetch that failed the first time.
+    LaunchedEffect(controller) { controller.onOpen() }
     Box(Modifier.fillMaxSize()) {
         when (val s = state) {
             ShowDetailUiState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

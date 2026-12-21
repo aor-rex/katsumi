@@ -355,6 +355,15 @@ class PlayerControllerTest {
     }
 
     @Test
+    fun W3G6_hideControlsDismissesTheOverlay() = runTest {
+        // Same state machine the 3 s auto-hide uses.
+        val c = controller(this)
+        assertTrue(c.state.value.controlsVisible)
+        c.hideControls()
+        assertFalse(c.state.value.controlsVisible)
+    }
+
+    @Test
     fun W3G5_tapTogglesControls() = runTest {
         val c = controller(this)
         c.open(request(episode = 5))

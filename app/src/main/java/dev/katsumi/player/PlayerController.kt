@@ -224,6 +224,11 @@ class PlayerController(
         _state.update { it.copy(controlsVisible = !it.controlsVisible) }
     }
 
+    /** Auto-hide (and other callers) can dismiss the overlay without a tap. */
+    fun hideControls() {
+        _state.update { it.copy(controlsVisible = false) }
+    }
+
     /** Double-tap: zones left/right ±10 s, middle does nothing. */
     fun onDoubleTap(xFraction: Float) {
         val delta = PlayerGestures.doubleTapDelta(xFraction)

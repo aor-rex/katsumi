@@ -384,6 +384,13 @@ private fun SettingsAboutPage(vm: LibraryViewModel, onBack: () -> Unit) {
                 )
                 is UpdateUiState.Ready -> {
                     Text("Downloaded ${u.info.version}", style = MaterialTheme.typography.bodySmall)
+                    if (!UpdateInstaller.canInstall(ctx)) {
+                        Text(
+                            "Android will ask you to allow Katsumi to install apps first.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     Button(onClick = { UpdateInstaller.install(ctx, u.file) }) { Text("Install update") }
                 }
             }

@@ -258,6 +258,16 @@ class ShowDetailController(
         scope.launch { runCatching { repo.refreshSynopsesIfMissing(mediaId) } }
     }
 
+    /**
+     * Called every time the page is shown again: a failed first fetch (offline
+     * moment) is retried instead of leaving blank metadata for the session.
+     * Cache freshness still prevents network calls when the data is fresh.
+     */
+    fun onOpen() {
+        scope.launch { runCatching { repo.refreshDetailsIfStale(mediaId) } }
+        scope.launch { runCatching { repo.refreshSynopsesIfMissing(mediaId) } }
+    }
+
     /** Manual refresh: re-pull the list (two-way) and force-refresh the details. */
     fun refresh() {
         scope.launch {

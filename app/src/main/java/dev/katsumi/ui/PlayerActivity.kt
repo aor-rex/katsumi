@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -364,6 +365,13 @@ private fun PlayerScreen(
 ) {
     val state by controller.state.collectAsStateWithLifecycle()
     BackHandler(onBack = onBack)
+    // Auto-hide the overlay while playing; any tap brings it back.
+    LaunchedEffect(state.controlsVisible, state.playing) {
+        if (state.controlsVisible && state.playing) {
+            delay(3_000L)
+            controller.hideControls()
+        }
+    }
     Box(
         Modifier
             .fillMaxSize()

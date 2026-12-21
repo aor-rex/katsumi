@@ -158,7 +158,7 @@ class RoomLibraryRepositoryTest {
         assertEquals(1, counts.unmatchedFiles)
         assertEquals(0, counts.matchedFiles)
         assertEquals(0, counts.shows)
-        assertEquals("parsed: title \"Frieren\" · ep 15 · 1080p · 100% confident", dev.katsumi.ui.UiFormat.parseLine(item))
+        assertEquals("parsed: title \"Frieren\" · S2 · ep 15 · 1080p · 100% confident", dev.katsumi.ui.UiFormat.parseLine(item))
     }
 
     @Test
