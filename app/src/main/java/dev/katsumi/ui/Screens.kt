@@ -418,7 +418,8 @@ private fun LibraryGridScreen(vm: LibraryViewModel, onOpenShow: (Long) -> Unit) 
                     )
                 }
                 else -> LazyVerticalGrid(
-                    columns = GridCells.Fixed(3),
+                    // Two large covers per row: readable titles on a phone.
+                    columns = GridCells.Fixed(2),
                     contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),

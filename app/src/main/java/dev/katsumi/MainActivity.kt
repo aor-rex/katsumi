@@ -6,10 +6,12 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.clickable
@@ -37,6 +39,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -85,6 +88,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         if (debuggable) {
             // Debug-only seed hook: adb shell am start -n dev.katsumi/.MainActivity \
             //   --es dev.katsumi.extra.FOLDER /sdcard/Download/Anime
@@ -98,7 +102,14 @@ class MainActivity : ComponentActivity() {
         }
         handleOAuthIntent(intent)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            // Material You when the phone has it (Android 12+), else the app's dark scheme.
+            val ctx = LocalContext.current
+            val scheme = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                dynamicDarkColorScheme(ctx)
+            } else {
+                darkColorScheme()
+            }
+            MaterialTheme(colorScheme = scheme) {
                 var tab by remember { mutableStateOf(0) }
                 val libraryState by vm.library.state.collectAsStateWithLifecycle()
                 Scaffold(
