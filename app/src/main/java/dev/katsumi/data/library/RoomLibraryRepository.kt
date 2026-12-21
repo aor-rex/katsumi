@@ -3,6 +3,7 @@ package dev.katsumi.data.library
 import dev.katsumi.data.anilist.AniListTracker
 import dev.katsumi.data.details.DetailsRefresher
 import dev.katsumi.data.details.decodeGenres
+import dev.katsumi.data.episodes.EpisodeSynopsisFiller
 import dev.katsumi.data.anilist.ApiResult
 import dev.katsumi.data.db.ContinueRow
 import dev.katsumi.data.db.EpisodeEntity
@@ -11,6 +12,7 @@ import dev.katsumi.data.db.LibraryDao
 import dev.katsumi.data.db.ProgressEntity
 import dev.katsumi.data.db.ShowCardRow
 import dev.katsumi.data.db.ShowEntity
+import dev.katsumi.data.db.upsertEpisodesPreservingMeta
 import dev.katsumi.data.db.upsertShowPreservingDetails
 import dev.katsumi.data.match.Matcher
 import dev.katsumi.data.match.OverrideStore
@@ -32,6 +34,7 @@ class RoomLibraryRepository(
     private val matcher: Matcher = Matcher(),
     private val clock: () -> Long = System::currentTimeMillis,
     private val details: DetailsRefresher? = null,
+    private val synopses: EpisodeSynopsisFiller? = null,
 ) : LibraryRepository {
 
     override fun observeReviewItems(): Flow<List<ReviewItem>> =
@@ -80,12 +83,12 @@ class RoomLibraryRepository(
                     seasonYear = candidate.year,
                 ),
             )
-            dao.upsertEpisodes(listOf(EpisodeEntity(mediaId = mediaId, number = episode)))
+            dao.upsertEpisodesPreservingMeta(listOf(EpisodeEntity(mediaId = mediaId, number = episode)))
         } else if (dao.getShow(mediaId) == null) {
             dao.upsertShowPreservingDetails(ShowEntity(mediaId = mediaId, title = mapping.parsedTitle, updatedAt = now))
-            dao.upsertEpisodes(listOf(EpisodeEntity(mediaId = mediaId, number = episode)))
+            dao.upsertEpisodesPreservingMeta(listOf(EpisodeEntity(mediaId = mediaId, number = episode)))
         } else {
-            dao.upsertEpisodes(listOf(EpisodeEntity(mediaId = mediaId, number = episode)))
+            dao.upsertEpisodesPreservingMeta(listOf(EpisodeEntity(mediaId = mediaId, number = episode)))
         }
         dao.resolvePending(
             fileUri = fileUri,
@@ -120,6 +123,10 @@ class RoomLibraryRepository(
 
     override suspend fun refreshDetails(mediaId: Long) {
         runCatching { details?.refreshIfStale(mediaId, force = true) }
+    }
+
+    override suspend fun refreshSynopsesIfMissing(mediaId: Long) {
+        runCatching { synopses?.fill(mediaId) }
     }
 
     private fun FileMappingEntity.toReviewItem(): ReviewItem = ReviewItem(
@@ -187,6 +194,10 @@ class RoomLibraryRepository(
                 resolution = m?.resolution,
                 watched = p?.watched == true,
                 inProgress = p != null && !p.watched && p.positionMs > 0,
+                bannerUrl = ep.bannerUrl,
+                // Per-episode synopsis when the secondary source had one, else
+                // the show's synopsis (AniList exposes none per episode).
+                synopsis = ep.synopsis ?: show.synopsis,
             )
         }
         val nextNumber = rows.firstOrNull { !it.watched }?.number

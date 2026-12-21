@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +30,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -326,9 +330,12 @@ fun LibraryScreen(vm: LibraryViewModel) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LibraryGridScreen(vm: LibraryViewModel, onOpenShow: (Long) -> Unit) {
     val state by vm.library.state.collectAsStateWithLifecycle()
+    val refreshing by vm.syncingState.collectAsStateWithLifecycle()
+    var searchOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 20.dp, bottom = 8.dp),
@@ -342,20 +349,25 @@ private fun LibraryGridScreen(vm: LibraryViewModel, onOpenShow: (Long) -> Unit) 
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            // Wave 5: manual refresh — re-pulls the AniList list (two-way), silent on failure.
-            TextButton(onClick = { vm.refreshFromAniList() }) {
-                Text("↻ Refresh")
+            // Search lives behind an icon on the right; refresh is pull-down.
+            IconButton(onClick = { searchOpen = !searchOpen }) {
+                Icon(
+                    painterResource(R.drawable.ic_search),
+                    contentDescription = if (searchOpen) "Close search" else "Search library",
+                )
             }
         }
-        OutlinedTextField(
-            value = state.query,
-            onValueChange = vm.library::setQuery,
-            singleLine = true,
-            placeholder = { Text("Search your library") },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp),
-        )
+        if (searchOpen) {
+            OutlinedTextField(
+                value = state.query,
+                onValueChange = vm.library::setQuery,
+                singleLine = true,
+                placeholder = { Text("Search your library") },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+            )
+        }
         Row(
             Modifier
                 .fillMaxWidth()
@@ -370,33 +382,49 @@ private fun LibraryGridScreen(vm: LibraryViewModel, onOpenShow: (Long) -> Unit) 
                 )
             }
         }
-        when {
-            state.isEmpty -> Column(
-                Modifier.padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text("No shows yet", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "Pick a folder in Settings → Library to scan. Matched shows appear here; unmatched files go to Review.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            state.visibleShows.isEmpty() -> Text(
-                "No shows match this view",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(24.dp),
-            )
-            else -> LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
-                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                items(state.visibleShows, key = { it.mediaId }) { card ->
-                    ShowCardItem(card = card, onClick = { onOpenShow(card.mediaId) })
+        // Drag down anywhere on the list (or an empty state) to re-pull from AniList.
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = { vm.refreshFromAniList() },
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            when {
+                state.isEmpty -> Column(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("No shows yet", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Pick a folder in Settings → Library to scan. Matched shows appear here; unmatched files go to Review.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                state.visibleShows.isEmpty() -> Column(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(24.dp),
+                ) {
+                    Text(
+                        "No shows match this view",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                else -> LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(state.visibleShows, key = { it.mediaId }) { card ->
+                        ShowCardItem(card = card, onClick = { onOpenShow(card.mediaId) })
+                    }
                 }
             }
         }
@@ -651,51 +679,79 @@ private fun EpisodeItem(row: EpisodeRow, onClick: () -> Unit) {
             .padding(horizontal = 20.dp, vertical = 5.dp)
             .clickable(enabled = row.fileUri != null, onClick = onClick),
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(64.dp)
-                    .height(40.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("${row.number}", style = MaterialTheme.typography.labelMedium)
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Episode ${row.number}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                val sub = UiFormat.episodeSubtitle(row.group, row.resolution, row.fileName)
-                if (sub.isNotEmpty()) {
+        Column(Modifier.fillMaxWidth().padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .width(64.dp)
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("${row.number}", style = MaterialTheme.typography.labelMedium)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
                     Text(
-                        sub,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        row.title ?: "Episode ${row.number}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                when {
+                    row.upNext -> Text(
+                        "UP NEXT",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    row.watched -> Text(
+                        "✓",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    row.inProgress -> Text(
+                        "RESUME",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
-            when {
-                row.upNext -> Text(
-                    "UP NEXT",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
+            if (row.bannerUrl != null) {
+                Spacer(Modifier.height(8.dp))
+                AsyncImage(
+                    model = row.bannerUrl,
+                    contentDescription = "Episode ${row.number} banner",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(96.dp)
+                        .clip(RoundedCornerShape(10.dp)),
                 )
-                row.watched -> Text(
-                    "✓",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary,
+            }
+            if (row.synopsis != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    row.synopsis,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                row.inProgress -> Text(
-                    "RESUME",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
+            }
+            val sub = UiFormat.episodeSubtitle(row.group, row.resolution, row.fileName)
+            if (sub.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    sub,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

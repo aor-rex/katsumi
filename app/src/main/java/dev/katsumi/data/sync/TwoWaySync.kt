@@ -9,6 +9,7 @@ import dev.katsumi.data.db.LibraryDao
 import dev.katsumi.data.db.OutboxDao
 import dev.katsumi.data.db.ProgressEntity
 import dev.katsumi.data.db.ShowEntity
+import dev.katsumi.data.db.upsertEpisodesPreservingMeta
 import dev.katsumi.data.db.upsertShowPreservingDetails
 
 /**
@@ -141,7 +142,7 @@ class TwoWaySyncer(
         val have = dao.episodesFor(mediaId).map { it.number }.toSet()
         val missing = (1..total).filter { it !in have }
         if (missing.isNotEmpty()) {
-            dao.upsertEpisodes(missing.map { EpisodeEntity(mediaId = mediaId, number = it) })
+            dao.upsertEpisodesPreservingMeta(missing.map { EpisodeEntity(mediaId = mediaId, number = it) })
         }
     }
 

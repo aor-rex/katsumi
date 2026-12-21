@@ -16,7 +16,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ProgressEntity::class,
         OutboxEntity::class,
     ],
-    version = 3,
+    version = 5,
     exportSchema = false,
 )
 abstract class KatsumiDatabase : RoomDatabase() {
@@ -56,6 +56,26 @@ abstract class KatsumiDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v4 (episode metadata): streaming-episode banner on episodes. Episode
+         * titles reuse the existing column; plain ALTER, no table rebuild.
+         */
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE episodes ADD COLUMN bannerUrl TEXT")
+            }
+        }
+
+        /**
+         * v5 (episode synopses): per-episode synopsis text from the secondary
+         * source (Kitsu). Plain ALTER on episodes, no table rebuild.
+         */
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE episodes ADD COLUMN synopsis TEXT")
+            }
+        }
+
         @Volatile
         private var instance: KatsumiDatabase? = null
 
@@ -65,7 +85,7 @@ abstract class KatsumiDatabase : RoomDatabase() {
                     context.applicationContext,
                     KatsumiDatabase::class.java,
                     NAME,
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { instance = it }
             }
     }
 }

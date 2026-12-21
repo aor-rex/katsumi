@@ -17,12 +17,10 @@ SAMPLE="$REPO/app/src/main/assets/sample.mp4"
 [ -f "$SAMPLE" ] || { echo "missing $SAMPLE (run the debug build that packages it)" >&2; exit 1; }
 
 push_as_app() { # <local file> <path under the app's files dir>
-  # The whole device command is passed as ONE quoted string: adb joins its
-  # arguments and the device shell re-splits them, so spaces in paths only
-  # survive when the device-side quotes are part of the string we send.
+  # One quoted device command per call (the device shell re-splits otherwise)
+  # and `dd` reads the bytes from adb's stdin as the app user.
   "$ADB" shell "run-as $PKG mkdir -p 'files/$(dirname "$2")'"
-  "$ADB" exec-in "run-as $PKG sh -c 'cat > files/seed.tmp'" < "$1"
-  "$ADB" shell "run-as $PKG mv files/seed.tmp 'files/$2'"
+  "$ADB" shell "run-as $PKG dd of='files/$2' 2>/dev/null" < "$1"
 }
 
 push_as_app "$SAMPLE" "Anime/Frieren/Season 1/[SubPlease] Frieren - 01 (1080p).mp4"

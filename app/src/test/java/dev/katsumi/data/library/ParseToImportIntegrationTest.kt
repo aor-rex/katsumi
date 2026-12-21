@@ -90,7 +90,8 @@ class ParseToImportIntegrationTest {
         override suspend fun showCount(): Int = TODO()
         override suspend fun deleteShow(mediaId: Long): Int = TODO()
         override fun observeShowCards(): Flow<List<ShowCardRow>> = TODO()
-        override suspend fun episodesFor(mediaId: Long): List<EpisodeEntity> = TODO()
+        override suspend fun episodesFor(mediaId: Long): List<EpisodeEntity> =
+            episodeRows.values.filter { it.mediaId == mediaId }.sortedBy { it.number }
         override suspend fun episodeCount(mediaId: Long): Int = TODO()
         override fun observeEpisodes(mediaId: Long): Flow<List<EpisodeEntity>> = TODO()
         override fun observeMappings(): Flow<List<FileMappingEntity>> = TODO()

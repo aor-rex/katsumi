@@ -6,9 +6,11 @@ import androidx.test.core.app.ApplicationProvider
 import dev.katsumi.data.anilist.AniListDetailApi
 import dev.katsumi.data.anilist.AniListError
 import dev.katsumi.data.anilist.AniListMediaDetail
+import dev.katsumi.data.anilist.AniListStreamingEpisode
 import dev.katsumi.data.anilist.AniListStudioNode
 import dev.katsumi.data.anilist.AniListStudios
 import dev.katsumi.data.anilist.ApiResult
+import dev.katsumi.data.db.EpisodeEntity
 import dev.katsumi.data.db.KatsumiDatabase
 import dev.katsumi.data.db.LibraryDao
 import dev.katsumi.data.db.ShowEntity
@@ -111,6 +113,7 @@ class ShowDetailsSyncTest {
         status: String? = "FINISHED",
         episodes: Int? = 28,
         studio: String? = "Madhouse",
+        streaming: List<AniListStreamingEpisode> = emptyList(),
     ) = AniListMediaDetail(
         id = 154587L,
         description = description,
@@ -119,6 +122,7 @@ class ShowDetailsSyncTest {
         status = status,
         episodes = episodes,
         studios = studio?.let { AniListStudios(listOf(AniListStudioNode(it))) },
+        streamingEpisodes = streaming,
     )
 
     @Test
@@ -257,6 +261,29 @@ class ShowDetailsSyncTest {
         assertEquals(84, show.score)
         assertEquals("Madhouse", show.studio)
         assertEquals(now - day, show.detailFetchedAt)
+    }
+
+    @Test
+    fun W5D9_streamingEpisodesFillEpisodeTitlesAndBanners() = runBlocking {
+        seedShow(fetchedAt = null)
+        dao.upsertEpisodes(listOf(EpisodeEntity(mediaId = 154587L, number = 1, title = null)))
+        api.result = ApiResult.Success(
+            detail(
+                streaming = listOf(
+                    AniListStreamingEpisode(title = "Episode 1 - The Journey Begins", thumbnail = "https://img/1.jpg"),
+                    AniListStreamingEpisode(title = "Episode 2 - Magic Lessons", thumbnail = "https://img/2.jpg"),
+                ),
+            ),
+        )
+
+        repo.refreshIfStale(154587L)
+
+        val eps = dao.episodesFor(154587L).associateBy { it.number }
+        assertEquals("Episode 1 - The Journey Begins", eps[1]?.title)
+        assertEquals("https://img/1.jpg", eps[1]?.bannerUrl)
+        // Numbered titles create the episode row even beyond what the scan mapped.
+        assertEquals("Episode 2 - Magic Lessons", eps[2]?.title)
+        assertEquals("https://img/2.jpg", eps[2]?.bannerUrl)
     }
 
     private fun repository(): RoomLibraryRepository {

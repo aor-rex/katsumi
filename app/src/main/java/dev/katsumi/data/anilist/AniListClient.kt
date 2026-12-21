@@ -49,7 +49,7 @@ class AniListClient(
     private val throttle: Throttle = Throttle(),
     /** Receives the server time from each response's HTTP Date header (epoch ms). */
     private val onServerTime: (Long) -> Unit = {},
-) : AniListTracker, AniListSyncApi, AniListDetailApi {
+) : AniListTracker, AniListSyncApi, AniListDetailApi, AniListRelationsApi {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false }
 
@@ -89,6 +89,28 @@ class AniListClient(
             val media = json.decodeFromJsonElement(DetailData.serializer(), data).Media
             if (media == null) ApiResult.Failure(AniListError.Parse("missing Media"))
             else ApiResult.Success(media)
+        }
+    }
+
+    override suspend fun mediaRelations(mediaId: Long): ApiResult<List<RelatedEdge>> {
+        val variables = buildJsonObject { put("id", JsonPrimitive(mediaId)) }
+        return post(RELATIONS_QUERY, variables, token = null) { data ->
+            val media = json.decodeFromJsonElement(RelationsData.serializer(), data).Media
+                ?: return@post ApiResult.Failure(AniListError.Parse("missing Media"))
+            ApiResult.Success(
+                media.relations?.edges.orEmpty().mapNotNull { edge ->
+                    val node = edge.node ?: return@mapNotNull null
+                    RelatedEdge(
+                        relationType = edge.relationType.orEmpty(),
+                        mediaId = node.id,
+                        episodes = node.episodes,
+                        format = node.format,
+                        title = node.title ?: AniListTitle(),
+                        coverImage = node.coverImage,
+                        seasonYear = node.seasonYear,
+                    )
+                },
+            )
         }
     }
 
@@ -197,6 +219,31 @@ class AniListClient(
     private data class DetailData(val Media: AniListMediaDetail? = null)
 
     @Serializable
+    private data class RelationsData(val Media: RelationsMediaPayload? = null)
+
+    @Serializable
+    private data class RelationsMediaPayload(val relations: RelationsPayload? = null)
+
+    @Serializable
+    private data class RelationsPayload(val edges: List<RelationEdgePayload>? = null)
+
+    @Serializable
+    private data class RelationEdgePayload(
+        val relationType: String? = null,
+        val node: RelationNodePayload? = null,
+    )
+
+    @Serializable
+    private data class RelationNodePayload(
+        val id: Long = 0L,
+        val episodes: Int? = null,
+        val format: String? = null,
+        val seasonYear: Int? = null,
+        val title: AniListTitle? = null,
+        val coverImage: AniListCover? = null,
+    )
+
+    @Serializable
     private data class SaveData(val SaveMediaListEntry: SavedEntry? = null)
 
     @Serializable
@@ -218,7 +265,11 @@ class AniListClient(
 
         private const val DETAIL_QUERY =
             "query (\$id: Int) { Media(id: \$id) { id description(asHtml: false) genres meanScore status episodes " +
-                "studios(isMain: true) { nodes { name } } } }"
+                "studios(isMain: true) { nodes { name } } streamingEpisodes { title thumbnail url site } } }"
+
+        private const val RELATIONS_QUERY =
+            "query (\$id: Int) { Media(id: \$id, type: ANIME) { id relations { edges { relationType node { " +
+                "id episodes format seasonYear title { romaji english native userPreferred } coverImage { large color } } } } } }"
 
         private const val SAVE_MUTATION =
             "mutation (\$mediaId: Int, \$progress: Int, \$status: MediaListStatus) { " +

@@ -15,6 +15,8 @@ import dev.katsumi.data.anilist.AniListTracker
 import dev.katsumi.data.anilist.ApiResult
 import dev.katsumi.data.db.KatsumiDatabase
 import dev.katsumi.data.details.ShowDetailsRepository
+import dev.katsumi.data.episodes.EpisodeSynopsisFiller
+import dev.katsumi.data.kitsu.KitsuClient
 import dev.katsumi.data.library.LibraryRepository
 import dev.katsumi.data.library.RoomLibraryRepository
 import dev.katsumi.data.library.ScannedFile
@@ -84,15 +86,18 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     private val seeder = AniListSeeder(dao)
     private val matcher = Matcher()
     private val detailsRepo = ShowDetailsRepository(dao, client)
+    /** Keyless secondary source for per-episode synopses (AniList has none). */
+    private val synopsisFiller = EpisodeSynopsisFiller(dao, KitsuClient())
     private val twoWay = TwoWaySyncer(dao, db.outboxDao(), serverOffsetMs = { syncClock.offsetMs })
     private val repuller = ListRepuller(syncApi, seeder, twoWay)
     val repository: LibraryRepository = RoomLibraryRepository(
         dao = dao,
         overrides = overrides,
-        importer = ScanImporter(dao, MatchResolver(overrides, tracker, matcher)),
+        importer = ScanImporter(dao, MatchResolver(overrides, tracker, matcher, relations = client)),
         tracker = tracker,
         matcher = matcher,
         details = detailsRepo,
+        synopses = synopsisFiller,
     )
 
     val library = LibraryController(repository, viewModelScope)
@@ -103,6 +108,9 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     private val includePre = settings.includePrereleases.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     private val syncing = MutableStateFlow(false)
     private val authMessage = MutableStateFlow<String?>(null)
+
+    /** True while an AniList re-pull / sync runs (drives pull-to-refresh). */
+    val syncingState: StateFlow<Boolean> = syncing.asStateFlow()
 
     val account: StateFlow<AccountUiState> = combine(
         settings.anilistToken,
