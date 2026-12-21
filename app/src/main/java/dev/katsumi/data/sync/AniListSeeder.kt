@@ -5,6 +5,7 @@ import dev.katsumi.data.db.EpisodeEntity
 import dev.katsumi.data.db.LibraryDao
 import dev.katsumi.data.db.ProgressEntity
 import dev.katsumi.data.db.ShowEntity
+import dev.katsumi.data.db.upsertEpisodesPreservingMeta
 import dev.katsumi.data.db.upsertShowPreservingDetails
 
 /**
@@ -40,7 +41,7 @@ class AniListSeeder(
             )
             val total = (media.episodes?.takeIf { it > 0 } ?: entry.progress.coerceAtLeast(1))
                 .coerceIn(1, MAX_SEEDED_EPISODES)
-            dao.upsertEpisodes((1..total).map { EpisodeEntity(mediaId = entry.mediaId, number = it) })
+            dao.upsertEpisodesPreservingMeta((1..total).map { EpisodeEntity(mediaId = entry.mediaId, number = it) })
             val watchedUpTo = entry.progress.coerceIn(0, total)
             for (episode in 1..watchedUpTo) {
                 val existing = dao.progressFor(entry.mediaId, episode)

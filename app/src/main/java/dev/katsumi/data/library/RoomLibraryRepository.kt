@@ -12,6 +12,7 @@ import dev.katsumi.data.db.LibraryDao
 import dev.katsumi.data.db.ProgressEntity
 import dev.katsumi.data.db.ShowCardRow
 import dev.katsumi.data.db.ShowEntity
+import dev.katsumi.data.db.upsertEpisodesPreservingMeta
 import dev.katsumi.data.db.upsertShowPreservingDetails
 import dev.katsumi.data.match.Matcher
 import dev.katsumi.data.match.OverrideStore
@@ -82,12 +83,12 @@ class RoomLibraryRepository(
                     seasonYear = candidate.year,
                 ),
             )
-            dao.upsertEpisodes(listOf(EpisodeEntity(mediaId = mediaId, number = episode)))
+            dao.upsertEpisodesPreservingMeta(listOf(EpisodeEntity(mediaId = mediaId, number = episode)))
         } else if (dao.getShow(mediaId) == null) {
             dao.upsertShowPreservingDetails(ShowEntity(mediaId = mediaId, title = mapping.parsedTitle, updatedAt = now))
-            dao.upsertEpisodes(listOf(EpisodeEntity(mediaId = mediaId, number = episode)))
+            dao.upsertEpisodesPreservingMeta(listOf(EpisodeEntity(mediaId = mediaId, number = episode)))
         } else {
-            dao.upsertEpisodes(listOf(EpisodeEntity(mediaId = mediaId, number = episode)))
+            dao.upsertEpisodesPreservingMeta(listOf(EpisodeEntity(mediaId = mediaId, number = episode)))
         }
         dao.resolvePending(
             fileUri = fileUri,

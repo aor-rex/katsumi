@@ -9,6 +9,7 @@ import dev.katsumi.data.db.FileMappingEntity
 import dev.katsumi.data.db.LibraryDao
 import dev.katsumi.data.db.MatchOverrideEntity
 import dev.katsumi.data.db.ShowEntity
+import dev.katsumi.data.db.upsertEpisodesPreservingMeta
 import dev.katsumi.data.db.upsertShowPreservingDetails
 import dev.katsumi.data.library.ReviewCandidateCodec
 import dev.katsumi.data.library.toMatchCandidate
@@ -151,7 +152,7 @@ class ScanImporter(
                     // already exists (it may carry cover/episode data), else stub one.
                     dao.upsertShowPreservingDetails(ShowEntity(mediaId = outcome.mediaId, title = parsed.title, updatedAt = now))
                 }
-                dao.upsertEpisodes(listOf(EpisodeEntity(mediaId = outcome.mediaId, number = outcome.episode)))
+                dao.upsertEpisodesPreservingMeta(listOf(EpisodeEntity(mediaId = outcome.mediaId, number = outcome.episode)))
             }
             is MatchOutcome.Review -> {
                 mediaId = null
