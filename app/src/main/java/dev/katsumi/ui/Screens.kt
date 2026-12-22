@@ -142,6 +142,9 @@ private fun ReviewCard(
     onPickSearchResult: (MatchCandidate) -> Unit,
     onDisableLocalOnly: () -> Unit,
 ) {
+    // One save per row: a second tap while the first is in flight must not
+    // write the override twice (the row leaves when Room re-emits).
+    var resolving by remember(item.fileUri) { mutableStateOf(false) }
     ElevatedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(item.fileName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -157,7 +160,11 @@ private fun ReviewCard(
                         CandidateTile(
                             candidate = candidate,
                             picked = index == 0 && item.candidates.size > 1,
-                            onClick = { onPick(candidate) },
+                            enabled = !resolving,
+                            onClick = {
+                                resolving = true
+                                onPick(candidate)
+                            },
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -205,6 +212,7 @@ private fun CandidateTile(
     picked: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     val shape = RoundedCornerShape(14.dp)
     Column(
@@ -212,7 +220,7 @@ private fun CandidateTile(
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .then(if (picked) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(bottom = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

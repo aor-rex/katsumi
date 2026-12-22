@@ -439,8 +439,8 @@ private fun PlayerScreen(
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 IconButton(onClick = { controller.togglePlayPause() }, modifier = Modifier.size(72.dp)) {
                     Icon(
-                        painterResource(R.drawable.ic_play),
-                        contentDescription = "Play",
+                        painterResource(if (state.playing) R.drawable.ic_pause else R.drawable.ic_play),
+                        contentDescription = if (state.playing) "Pause" else "Play",
                         tint = Color.White,
                         modifier = Modifier.size(56.dp),
                     )
@@ -522,7 +522,7 @@ private fun PlayerScreen(
                         TextButton(onClick = { controller.seekBy(-10_000L) }) { Text("−10s", color = Color.White) }
                         IconButton(onClick = { controller.togglePlayPause() }) {
                             Icon(
-                                painterResource(R.drawable.ic_play),
+                                painterResource(if (state.playing) R.drawable.ic_pause else R.drawable.ic_play),
                                 contentDescription = if (state.playing) "Pause" else "Play",
                                 tint = Color.White,
                                 modifier = Modifier.size(40.dp),
