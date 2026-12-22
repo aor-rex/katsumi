@@ -9,9 +9,10 @@
   --body: #c3c9d4;
   --muted: #98a2b3;
   --line: rgba(255, 255, 255, 0.08);
-  --accent: #f5b759;
-  --accent-soft: rgba(245, 183, 89, 0.14);
-  --ink: #1a1206;
+  /* The app's Material You dark palette: periwinkle primary, navy ink. */
+  --accent: #aecbff;
+  --accent-soft: rgba(174, 203, 255, 0.14);
+  --ink: #0d1b31;
   --radius: 20px;
   --max: 1120px;
 }
@@ -106,6 +107,8 @@ code {
 }
 
 .btn-ghost:hover { border-color: rgba(255, 255, 255, 0.25); }
+
+/* Same filled-pill hierarchy as the app: primary is the only filled button. */
 
 /* ---------------------------------------------------------------- hero */
 
