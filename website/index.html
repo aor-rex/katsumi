@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Katsumi — your anime library, finally in order</title>
+  <meta name="description" content="A local-first anime library for Android. Point it at a folder: it names your episodes, matches them to AniList, remembers where you stopped and plays them with mpv. Everything stays on your phone.">
+  <meta name="theme-color" content="#0B0E14">
+  <meta property="og:title" content="Katsumi — your anime library, finally in order">
+  <meta property="og:description" content="Local-first anime library and player for Android. Free, open source, no Play Store needed.">
+  <meta property="og:image" content="assets/library.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="nav">
+  <a class="brand" href="#top">Katsumi</a>
+  <nav class="nav-links" aria-label="Main">
+    <a href="#features">Features</a>
+    <a href="#how">How it works</a>
+    <a href="#faq">FAQ</a>
+    <a class="btn btn-small" href="https://github.com/aor-rex/katsumi/releases">Download</a>
+  </nav>
+</header>
+
+<main id="top">
+
+  <section class="hero">
+    <div class="hero-copy">
+      <p class="eyebrow">Local-first anime library for Android</p>
+      <h1>Your anime library, <span class="accent">finally in order.</span></h1>
+      <p class="lede">
+        Point Katsumi at a folder. It names your episodes, matches them to AniList,
+        remembers exactly where you stopped, and plays them beautifully.
+        Everything stays on your phone.
+      </p>
+      <div class="cta-row">
+        <a class="btn" href="https://github.com/aor-rex/katsumi/releases">Download the APK</a>
+        <a class="btn btn-ghost" href="https://github.com/aor-rex/katsumi">View source</a>
+      </div>
+      <p class="fine">Android 8+ · Free and open source · No Play Store needed</p>
+    </div>
+    <div class="hero-phones" aria-hidden="true">
+      <img class="phone phone-back" src="assets/library.png" alt="">
+      <img class="phone phone-front" src="assets/show-detail.png" alt="">
+    </div>
+  </section>
+
+  <section class="section" id="features">
+    <p class="kicker">What it does</p>
+    <h2>Built for people who actually keep their files.</h2>
+    <div class="grid">
+      <article class="card">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        <h3>Scans any folder</h3>
+        <p>Pick a folder with the system picker. Katsumi walks it recursively and reads <code>mkv</code>, <code>mp4</code>, <code>webm</code>, <code>avi</code> and <code>m4v</code>.</p>
+      </article>
+      <article class="card">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7"/><circle cx="18" cy="16" r="3.5"/><path d="m20.5 18.5 2 2"/></svg>
+        <h3>Knows what you're watching</h3>
+        <p>Episode titles are parsed from the filename and the folder around them: <code>Season 2/</code> folders, bare <code>01.mkv</code>, release groups, resolutions.</p>
+      </article>
+      <article class="card">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 13 4 4L19 7"/></svg>
+        <h3>Matches AniList automatically</h3>
+        <p>Unambiguous hits are matched for you. The odd ones go to a review queue where one tap teaches Katsumi the pattern forever.</p>
+      </article>
+      <article class="card">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 11 7-11 7z"/></svg>
+        <h3>Plays, resumes, remembers</h3>
+        <p>libmpv playback with resume per episode, auto-mark at 85%, double-tap seek, swipe brightness and volume, hold for 2×.</p>
+      </article>
+      <article class="card">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 14-5m2 5a8 8 0 0 1-14 5"/><path d="M18 3v4h-4M6 21v-4h4"/></svg>
+        <h3>Syncs when you want it to</h3>
+        <p>Sign in with AniList and your progress drains in the background, two-way, newest change wins. Or flip the local-only switch and nothing leaves the phone.</p>
+      </article>
+      <article class="card">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+        <h3>Updates itself</h3>
+        <p>Ships through GitHub Releases, not the Play Store. It checks for updates, verifies the download is signed by the release key, and installs it.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="section" id="how">
+    <p class="kicker">How it works</p>
+    <h2>Three steps and you're watching.</h2>
+    <ol class="steps">
+      <li>
+        <span class="step-n">01</span>
+        <h3>Point it at a folder</h3>
+        <p>Your existing collection, untouched. Katsumi reads names only, never your files.</p>
+      </li>
+      <li>
+        <span class="step-n">02</span>
+        <h3>Confirm the odd matches</h3>
+        <p>Most files match themselves. Anything ambiguous waits in Review until you pick the right show once.</p>
+      </li>
+      <li>
+        <span class="step-n">03</span>
+        <h3>Watch, and pick up where you left off</h3>
+        <p>Open any episode. Close the app. Come back next week: the exact second is still there.</p>
+      </li>
+    </ol>
+  </section>
+
+  <section class="section shots">
+    <p class="kicker">Up close</p>
+    <h2>The whole app, not just the player.</h2>
+    <div class="shot-row">
+      <figure>
+        <img src="assets/review.png" alt="Review queue with two AniList candidates per file">
+        <figcaption>Review queue: two candidates, one tap to settle it.</figcaption>
+      </figure>
+      <figure>
+        <img src="assets/player.png" alt="The player overlay with seek bar and controls">
+        <figcaption>Player: gestures, resume, subtitles, no clutter.</figcaption>
+      </figure>
+      <figure>
+        <img src="assets/settings.png" alt="Settings screen">
+        <figcaption>Settings: your folder, your account, your call.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="section philosophy">
+    <div class="philosophy-inner">
+      <h2>Your files. Your phone. Your call.</h2>
+      <p>
+        Katsumi has no server and no account of its own. The library lives in a database on your
+        device, and the only times it goes online are the ones you'd expect: matching titles on
+        AniList, syncing your progress if you sign in, fetching episode synopses, and checking for
+        app updates. The <strong>Local-only library</strong> switch turns every one of those off.
+      </p>
+      <p class="philosophy-note">No streaming sources. No extensions. No torrent anything. Just the files you already have.</p>
+    </div>
+  </section>
+
+  <section class="section" id="faq">
+    <p class="kicker">Questions</p>
+    <h2>Things people ask before installing.</h2>
+    <div class="faq">
+      <details>
+        <summary>Is it on the Play Store?</summary>
+        <p>No. Katsumi ships as an APK through <a href="https://github.com/aor-rex/katsumi/releases">GitHub Releases</a>. Download it, open it, and allow installs from your browser when Android asks.</p>
+      </details>
+      <details>
+        <summary>Does it stream anime?</summary>
+        <p>No. It is a library and player for files you already have. It never connects to streaming sites or torrents.</p>
+      </details>
+      <details>
+        <summary>Which formats can I use?</summary>
+        <p><code>mkv</code>, <code>mp4</code>, <code>webm</code>, <code>avi</code> and <code>m4v</code>, in any folder structure you like.</p>
+      </details>
+      <details>
+        <summary>Do I need an AniList account?</summary>
+        <p>No. It is only needed if you want your watch progress synced. Everything else works signed out, and the local-only switch disables all AniList traffic.</p>
+      </details>
+      <details>
+        <summary>Which Android versions are supported?</summary>
+        <p>Android 8.0 (API 26) and newer.</p>
+      </details>
+      <details>
+        <summary>Where does my data live?</summary>
+        <p>On your phone: a Room database for the library and progress, DataStore for settings. Nothing is uploaded anywhere except the AniList data you choose to sync.</p>
+      </details>
+      <details>
+        <summary>Is it really free?</summary>
+        <p>Yes. It is an open-source project hosted at <a href="https://github.com/aor-rex/katsumi">github.com/aor-rex/katsumi</a>.</p>
+      </details>
+    </div>
+  </section>
+
+  <section class="final-cta">
+    <h2>Your next episode is already in there.</h2>
+    <p>Download the APK and point Katsumi at your folder.</p>
+    <a class="btn" href="https://github.com/aor-rex/katsumi/releases">Download the APK</a>
+  </section>
+
+</main>
+
+<footer class="footer">
+  <span>Katsumi</span>
+  <nav aria-label="Footer">
+    <a href="https://github.com/aor-rex/katsumi">GitHub</a>
+    <a href="https://github.com/aor-rex/katsumi/releases">Releases</a>
+    <a href="https://github.com/aor-rex/katsumi/blob/main/docs/spec.md">Spec</a>
+  </nav>
+  <span class="footer-note">Built with mpv, Parsium and AniList.</span>
+</footer>
+
+</body>
+</html>
