@@ -330,6 +330,17 @@ class PlayerControllerTest {
     }
 
     @Test
+    fun W3G7_gestureHudReportsVolumeAndBrightness() = runTest {
+        val c = controller(this)
+        c.swipeVertical(0.8f, -0.5f) // right half: volume
+        assertEquals("Volume 50%", c.state.value.gestureHud)
+        assertEquals(1, c.state.value.gestureSeq)
+        c.swipeVertical(0.2f, -0.5f) // left half: brightness
+        assertEquals("Brightness 50%", c.state.value.gestureHud)
+        assertEquals(2, c.state.value.gestureSeq)
+    }
+
+    @Test
     fun W3G4_swipeBrightnessVolumeClampedAndRoutedByScreenHalf() = runTest {
         val c = controller(this)
         c.open(request(episode = 5))

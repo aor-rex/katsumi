@@ -43,6 +43,10 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -407,6 +411,30 @@ private fun PlayerScreen(
                 )
             }
         }
+        // Swipe HUD: "Volume 60%" / "Brightness 35%", gone 900 ms after the last change.
+        var hudVisible by remember { mutableStateOf(false) }
+        LaunchedEffect(state.gestureSeq) {
+            if (state.gestureHud != null) {
+                hudVisible = true
+                delay(900L)
+                hudVisible = false
+            }
+        }
+        if (hudVisible && state.gestureHud != null) {
+            Surface(
+                color = Color(0xCC000000),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 96.dp),
+            ) {
+                Text(
+                    state.gestureHud!!,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp),
+                )
+            }
+        }
         if (state.controlsVisible && !state.playing) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 IconButton(onClick = { controller.togglePlayPause() }, modifier = Modifier.size(72.dp)) {
@@ -464,15 +492,26 @@ private fun PlayerScreen(
                         .background(Color(0xCC000000))
                         .padding(horizontal = 20.dp, vertical = 16.dp),
                 ) {
+                    // Seek on release, not on every drag frame: one engine seek and
+                    // one progress write instead of dozens while the thumb moves.
+                    var dragging by remember { mutableStateOf(false) }
+                    var dragFraction by remember { mutableFloatStateOf(0f) }
                     Slider(
-                        value = state.progressFraction,
+                        value = if (dragging) dragFraction else state.progressFraction,
                         onValueChange = { fraction ->
-                            if (state.durationMs > 0L) controller.seekTo((fraction * state.durationMs).toLong())
+                            dragging = true
+                            dragFraction = fraction
+                        },
+                        onValueChangeFinished = {
+                            dragging = false
+                            if (state.durationMs > 0L) controller.seekTo((dragFraction * state.durationMs).toLong())
                         },
                         enabled = state.durationMs > 0L,
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(UiFormat.clock(state.positionMs), color = Color(0xFFDDDDDD), style = MaterialTheme.typography.labelMedium)
+                        val shownPosition =
+                            if (dragging && state.durationMs > 0L) (dragFraction * state.durationMs).toLong() else state.positionMs
+                        Text(UiFormat.clock(shownPosition), color = Color(0xFFDDDDDD), style = MaterialTheme.typography.labelMedium)
                         Text(UiFormat.clock(state.durationMs), color = Color(0xFFDDDDDD), style = MaterialTheme.typography.labelMedium)
                     }
                     Row(

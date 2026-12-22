@@ -569,7 +569,11 @@ private fun ShowDetailContent(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(Brush.verticalGradient(listOf(Color(0x33000000), Color(0xF00B0E14)))),
+                        .background(
+                        Brush.verticalGradient(
+                            listOf(Color(0x33000000), MaterialTheme.colorScheme.background.copy(alpha = 0.94f)),
+                        ),
+                    ),
                 )
                 IconButton(
                     onClick = onBack,
@@ -782,11 +786,14 @@ fun ContinueScreen(vm: LibraryViewModel) {
         Text("Continue", style = MaterialTheme.typography.headlineSmall)
         when (val s = state) {
             ContinueUiState.Loading -> CircularProgressIndicator()
-            ContinueUiState.Empty -> Text(
-                "Nothing in progress yet",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            ContinueUiState.Empty -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Nothing in progress yet", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "Episodes you start but don't finish show up here, with the exact second you stopped.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             is ContinueUiState.Item -> {
                 val item = s.item
                 val ctx = LocalContext.current

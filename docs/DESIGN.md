@@ -63,8 +63,8 @@ Statuses: open · in-progress · done · wontfix: reason
 | Interaction | Trigger/Rules/Feedback/Loops | Fix | Status |
 |---|---|---|---|
 | Play/pause | tap → engine flips → icon changes next state; no press feedback on the button | ripple + optimistic icon swap | open |
-| Seek (slider) | drag → seek on every change event → progress write each time | debounce the write, show the target time while dragging | open |
+| Seek (slider) | drag → seek on every change event → progress write each time | seek once on release, show the target time while dragging | done |
 | Hold for 2× | long-press → speed 2× + "2×" chip → release restores | add a progress ring for the hold delay | open |
-| Swipe brightness/volume | vertical drag → overlay dims / volume changes; no HUD value | show a small percentage HUD while swiping | open |
+| Swipe brightness/volume | vertical drag → overlay dims / volume changes; no HUD value | show a small percentage HUD while swiping (900 ms) | done |
 | Review pick | tap candidate → row disappears when Room re-emits | immediate tile check + disable while saving | open |
 | Pull to refresh | drag down → indicator while `syncing` | indicator only spins while the re-pull runs (works) | done |

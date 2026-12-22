@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * Player seam: the Android implementation drives libmpv ([MpvEngine]); unit
@@ -54,6 +55,10 @@ data class PlaybackState(
     val volume: Float = 1f,
     val watched: Boolean = false,
     val subtitleLabel: String? = null,
+    /** Transient HUD text for a gesture ("Volume 60%"), null when idle. */
+    val gestureHud: String? = null,
+    /** Increments on every gesture so the UI can show the HUD briefly. */
+    val gestureSeq: Int = 0,
 ) {
     val progressFraction: Float
         get() = if (durationMs > 0L) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
@@ -261,13 +266,21 @@ class PlayerController(
 
     fun adjustVolumeBy(delta: Float) {
         val volume = PlayerGestures.adjust(state.value.volume, delta)
-        _state.update { it.copy(volume = volume) }
+        _state.update {
+            it.copy(volume = volume, gestureHud = "Volume ${(volume * 100).roundToInt()}%", gestureSeq = it.gestureSeq + 1)
+        }
         engine.setVolume(volume)
     }
 
     fun adjustBrightnessBy(delta: Float) {
         val brightness = PlayerGestures.adjust(state.value.brightness, delta)
-        _state.update { it.copy(brightness = brightness) }
+        _state.update {
+            it.copy(
+                brightness = brightness,
+                gestureHud = "Brightness ${(brightness * 100).roundToInt()}%",
+                gestureSeq = it.gestureSeq + 1,
+            )
+        }
         engine.setBrightness(brightness)
     }
 
