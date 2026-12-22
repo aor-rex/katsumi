@@ -8,6 +8,8 @@ when online, and the app updates itself from GitHub Releases.
 No streaming sources, no torrents, no accounts besides AniList. Local files
 only.
 
+**Website:** https://aor-rex.github.io/katsumi/ · **Download:** [GitHub Releases](https://github.com/aor-rex/katsumi/releases)
+
 ## Screenshots
 
 | Library | Show detail | Review queue |
