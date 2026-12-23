@@ -177,9 +177,7 @@ jobs:
           if [ -f CHANGELOG.md ]; then
             SECTION="$(awk -v head="## $TAG" '$0==head{f=1;next} /^## /{f=0} f' CHANGELOG.md)"
             if [ -n "$SECTION" ]; then
-              NOTES="$NOTES
-
-$SECTION"
+              NOTES="$(printf '%s\n\n%s' "$NOTES" "$SECTION")"
             fi
           fi
           STATE="$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || echo missing)"
