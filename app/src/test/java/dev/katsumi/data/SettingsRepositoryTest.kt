@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -76,5 +77,35 @@ class SettingsRepositoryTest {
         assertFalse(repo.localOnly.first())
         repo.setLocalOnly(true)
         assertTrue(repo.localOnly.first())
+    }
+
+    @Test
+    fun appearanceAndPlayerPreferencesRoundTrip() = runBlocking {
+        val repo = SettingsRepository(ctx, storeOverride = FakeDataStore())
+        assertEquals(AppearancePrefs(), repo.appearance.first())
+        assertEquals(PlayerPrefs(), repo.playerPrefs.first())
+
+        repo.setThemeMode(ThemeMode.LIGHT)
+        repo.setDynamicColor(false)
+        repo.setAmoled(true)
+        repo.setAutoHideMs(5_000L)
+        repo.setSeekStepMs(30_000L)
+        repo.setHoldFor2x(false)
+        repo.setSubtitleSize(150)
+        repo.setSubtitlePosition(50)
+        repo.setSubtitleBackground("background-box")
+
+        assertEquals(AppearancePrefs(ThemeMode.LIGHT, dynamicColor = false, amoled = true), repo.appearance.first())
+        assertEquals(
+            PlayerPrefs(
+                autoHideMs = 5_000L,
+                seekStepMs = 30_000L,
+                holdFor2x = false,
+                subtitleSize = 150,
+                subtitlePosition = 50,
+                subtitleBackground = "background-box",
+            ),
+            repo.playerPrefs.first(),
+        )
     }
 }

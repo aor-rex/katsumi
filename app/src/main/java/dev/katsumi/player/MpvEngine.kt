@@ -59,6 +59,13 @@ class MpvEngine : PlayerEngine {
         MPVLib.addObserver(observer)
     }
 
+    /** Settings -> Subtitles: applies to every subtitle track of this session. */
+    fun applySubtitleStyle(fontSizePercent: Int, position: Int, borderStyle: String) {
+        MPVLib.setPropertyString("sub-font-size", fontSizePercent.toString())
+        MPVLib.setPropertyString("sub-pos", position.toString())
+        MPVLib.setPropertyString("sub-border-style", borderStyle)
+    }
+
     fun attachSurface(surface: Surface) {
         MPVLib.attachSurface(surface)
     }

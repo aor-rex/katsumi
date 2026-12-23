@@ -64,6 +64,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import dev.katsumi.R
+import dev.katsumi.data.SettingsRepository
 import dev.katsumi.data.db.KatsumiDatabase
 import dev.katsumi.data.playback.KickingPlaybackStore
 import dev.katsumi.data.playback.RoomPlaybackStore
@@ -74,8 +75,10 @@ import dev.katsumi.player.PlaybackState
 import dev.katsumi.player.PlayerController
 import dev.katsumi.player.PlayerSourceResolver
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 
 /**
  * Wave 3 player: plays a scanned SAF file (fd:// or local copy fallback) in
@@ -120,7 +123,15 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Player settings are a tiny DataStore read; blocking here keeps the
+        // engine/controller construction synchronous with sane defaults.
+        val playerPrefs = runBlocking { SettingsRepository(applicationContext).playerPrefs.first() }
         engine = MpvEngine().also { it.init(applicationContext) }
+        engine.applySubtitleStyle(
+            playerPrefs.subtitleSize,
+            playerPrefs.subtitlePosition,
+            playerPrefs.subtitleBackground,
+        )
         resolver = PlayerSourceResolver(contentResolver, cacheDir)
         val db = KatsumiDatabase.get(application)
         // Kick the outbox drain after each progress write (5 s throttle in the
@@ -128,7 +139,13 @@ class PlayerActivity : ComponentActivity() {
         val store = KickingPlaybackStore(RoomPlaybackStore(db.libraryDao(), db.outboxDao())) {
             runCatching { OutboxScheduler.kick(application) }
         }
-        controller = PlayerController(engine, store, lifecycleScope)
+        controller = PlayerController(
+            engine,
+            store,
+            lifecycleScope,
+            seekStepMs = playerPrefs.seekStepMs,
+            holdFor2xEnabled = playerPrefs.holdFor2x,
+        )
         engine.onEnded = { controller.onEngineEnded() }
 
         val mediaId = intent.getLongExtra(EXTRA_MEDIA_ID, -1L)
@@ -162,6 +179,7 @@ class PlayerActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 PlayerScreen(
                     controller = controller,
+                    autoHideMs = playerPrefs.autoHideMs,
                     onBack = { finish() },
                     onPickSubtitle = { subtitlePicker.launch(arrayOf("*/*")) },
                     surface = { view ->
@@ -363,16 +381,17 @@ class PlayerActivity : ComponentActivity() {
 @Composable
 private fun PlayerScreen(
     controller: PlayerController,
+    autoHideMs: Long,
     onBack: () -> Unit,
     onPickSubtitle: () -> Unit,
     surface: (Context) -> SurfaceView,
 ) {
     val state by controller.state.collectAsStateWithLifecycle()
     BackHandler(onBack = onBack)
-    // Auto-hide the overlay while playing; any tap brings it back.
+    // Auto-hide the overlay while playing (0 = never); any tap brings it back.
     LaunchedEffect(state.controlsVisible, state.playing) {
-        if (state.controlsVisible && state.playing) {
-            delay(3_000L)
+        if (state.controlsVisible && state.playing && autoHideMs > 0L) {
+            delay(autoHideMs)
             controller.hideControls()
         }
     }

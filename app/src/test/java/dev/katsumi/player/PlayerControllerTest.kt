@@ -330,6 +330,31 @@ class PlayerControllerTest {
     }
 
     @Test
+    fun W3G8_seekStepSettingChangesTheDoubleTapJump() = runTest {
+        val c = PlayerController(engine = engine, store = store, scope = this, clock = { now }, seekStepMs = 30_000L)
+        c.open(request(episode = 5))
+        advanceUntilIdle()
+        c.seekTo(60_000L)
+
+        c.onDoubleTap(0.9f) // right third: forward by the configured step
+
+        assertEquals(90_000L, c.state.value.positionMs)
+    }
+
+    @Test
+    fun W3G9_holdFor2xCanBeDisabled() = runTest {
+        val c = PlayerController(engine = engine, store = store, scope = this, clock = { now }, holdFor2xEnabled = false)
+        c.open(request(episode = 5))
+        advanceUntilIdle()
+
+        c.onHoldStart()
+
+        assertFalse(c.state.value.holdSpeedActive)
+        assertEquals(1.0, c.state.value.speed, 0.0)
+        assertTrue(engine.speeds.none { it == 2.0 })
+    }
+
+    @Test
     fun W3G7_gestureHudReportsVolumeAndBrightness() = runTest {
         val c = controller(this)
         c.swipeVertical(0.8f, -0.5f) // right half: volume

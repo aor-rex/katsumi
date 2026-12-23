@@ -5,9 +5,12 @@ import android.content.pm.ApplicationInfo
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import dev.katsumi.data.AppearancePrefs
 import dev.katsumi.data.MediaFile
+import dev.katsumi.data.PlayerPrefs
 import dev.katsumi.data.Scanner
 import dev.katsumi.data.SettingsRepository
+import dev.katsumi.data.ThemeMode
 import dev.katsumi.data.anilist.AniListClient
 import dev.katsumi.data.anilist.AniListOAuth
 import dev.katsumi.data.anilist.AniListSyncApi
@@ -81,6 +84,14 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     /** Local-only library switch: no AniList/Kitsu calls anywhere when true. */
     val localOnly: StateFlow<Boolean> =
         settings.localOnly.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /** Settings -> Appearance (theme, Material You, AMOLED). */
+    val appearance: StateFlow<AppearancePrefs> =
+        settings.appearance.stateIn(viewModelScope, SharingStarted.Eagerly, AppearancePrefs())
+
+    /** Settings -> Playback + Subtitles, applied by the player. */
+    val playerPrefs: StateFlow<PlayerPrefs> =
+        settings.playerPrefs.stateIn(viewModelScope, SharingStarted.Eagerly, PlayerPrefs())
 
     private val overrides = OverrideStore(dao)
     /** Server−device clock offset learned from AniList HTTP Date headers (QA follow-up 4). */
@@ -403,6 +414,42 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setLocalOnly(enabled: Boolean) {
         viewModelScope.launch { settings.setLocalOnly(enabled) }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch { settings.setThemeMode(mode) }
+    }
+
+    fun setDynamicColor(enabled: Boolean) {
+        viewModelScope.launch { settings.setDynamicColor(enabled) }
+    }
+
+    fun setAmoled(enabled: Boolean) {
+        viewModelScope.launch { settings.setAmoled(enabled) }
+    }
+
+    fun setAutoHideMs(ms: Long) {
+        viewModelScope.launch { settings.setAutoHideMs(ms) }
+    }
+
+    fun setSeekStepMs(ms: Long) {
+        viewModelScope.launch { settings.setSeekStepMs(ms) }
+    }
+
+    fun setHoldFor2x(enabled: Boolean) {
+        viewModelScope.launch { settings.setHoldFor2x(enabled) }
+    }
+
+    fun setSubtitleSize(percent: Int) {
+        viewModelScope.launch { settings.setSubtitleSize(percent) }
+    }
+
+    fun setSubtitlePosition(position: Int) {
+        viewModelScope.launch { settings.setSubtitlePosition(position) }
+    }
+
+    fun setSubtitleBackground(style: String) {
+        viewModelScope.launch { settings.setSubtitleBackground(style) }
     }
 
     fun checkUpdates() {

@@ -39,6 +39,41 @@ private val INCLUDE_PRERELEASES = booleanPreferencesKey("include_prereleases")
 /** Local-only library: no AniList/Kitsu calls (matching, sync, details, search). */
 private val LOCAL_ONLY = booleanPreferencesKey("local_only")
 
+// Appearance
+private val THEME_MODE = stringPreferencesKey("theme_mode")
+private val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
+private val AMOLED = booleanPreferencesKey("amoled")
+
+// Playback
+private val PLAYER_AUTOHIDE_MS = longPreferencesKey("player_autohide_ms")
+private val PLAYER_SEEK_STEP_MS = longPreferencesKey("player_seek_step_ms")
+private val PLAYER_HOLD_2X = booleanPreferencesKey("player_hold_2x")
+
+// Subtitles
+private val SUB_FONT_SIZE = longPreferencesKey("sub_font_size")
+private val SUB_POSITION = longPreferencesKey("sub_position")
+private val SUB_BACKGROUND = stringPreferencesKey("sub_background")
+
+/** App theme choice; SYSTEM follows the phone. */
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+/** Settings -> Appearance. */
+data class AppearancePrefs(
+    val theme: ThemeMode = ThemeMode.SYSTEM,
+    val dynamicColor: Boolean = true,
+    val amoled: Boolean = false,
+)
+
+/** Settings -> Playback + Subtitles (applied by the player). */
+data class PlayerPrefs(
+    val autoHideMs: Long = 3_000,
+    val seekStepMs: Long = 10_000,
+    val holdFor2x: Boolean = true,
+    val subtitleSize: Int = 100,
+    val subtitlePosition: Int = 90,
+    val subtitleBackground: String = "outline",
+)
+
 /** Update found by the daily worker, shown on the About card. */
 private val UPDATE_VERSION = stringPreferencesKey("update_version")
 private val UPDATE_NOTES = stringPreferencesKey("update_notes")
@@ -76,6 +111,26 @@ class SettingsRepository(
 
     /** When true the library never talks to AniList or Kitsu. */
     val localOnly: Flow<Boolean> = data.map { it[LOCAL_ONLY] ?: false }
+
+    val appearance: Flow<AppearancePrefs> = data.map { prefs ->
+        AppearancePrefs(
+            theme = prefs[THEME_MODE]?.let { raw -> runCatching { ThemeMode.valueOf(raw) }.getOrNull() }
+                ?: ThemeMode.SYSTEM,
+            dynamicColor = prefs[DYNAMIC_COLOR] ?: true,
+            amoled = prefs[AMOLED] ?: false,
+        )
+    }
+
+    val playerPrefs: Flow<PlayerPrefs> = data.map { prefs ->
+        PlayerPrefs(
+            autoHideMs = prefs[PLAYER_AUTOHIDE_MS] ?: 3_000,
+            seekStepMs = prefs[PLAYER_SEEK_STEP_MS] ?: 10_000,
+            holdFor2x = prefs[PLAYER_HOLD_2X] ?: true,
+            subtitleSize = (prefs[SUB_FONT_SIZE] ?: 100).toInt(),
+            subtitlePosition = (prefs[SUB_POSITION] ?: 90).toInt(),
+            subtitleBackground = prefs[SUB_BACKGROUND] ?: "outline",
+        )
+    }
 
     /** Pending update stored by the daily worker, or null. */
     val pendingUpdate: Flow<UpdateInfo?> = data.map { prefs ->
@@ -172,6 +227,42 @@ class SettingsRepository(
 
     suspend fun setLocalOnly(enabled: Boolean) {
         ds.edit { it[LOCAL_ONLY] = enabled }
+    }
+
+    suspend fun setThemeMode(mode: ThemeMode) {
+        ds.edit { it[THEME_MODE] = mode.name }
+    }
+
+    suspend fun setDynamicColor(enabled: Boolean) {
+        ds.edit { it[DYNAMIC_COLOR] = enabled }
+    }
+
+    suspend fun setAmoled(enabled: Boolean) {
+        ds.edit { it[AMOLED] = enabled }
+    }
+
+    suspend fun setAutoHideMs(ms: Long) {
+        ds.edit { it[PLAYER_AUTOHIDE_MS] = ms }
+    }
+
+    suspend fun setSeekStepMs(ms: Long) {
+        ds.edit { it[PLAYER_SEEK_STEP_MS] = ms }
+    }
+
+    suspend fun setHoldFor2x(enabled: Boolean) {
+        ds.edit { it[PLAYER_HOLD_2X] = enabled }
+    }
+
+    suspend fun setSubtitleSize(percent: Int) {
+        ds.edit { it[SUB_FONT_SIZE] = percent.toLong() }
+    }
+
+    suspend fun setSubtitlePosition(position: Int) {
+        ds.edit { it[SUB_POSITION] = position.toLong() }
+    }
+
+    suspend fun setSubtitleBackground(style: String) {
+        ds.edit { it[SUB_BACKGROUND] = style }
     }
 
     suspend fun savePendingUpdate(info: UpdateInfo) {

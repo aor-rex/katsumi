@@ -15,7 +15,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,6 +32,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +44,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +53,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
@@ -58,6 +65,7 @@ import dev.katsumi.ui.LibraryScreen
 import dev.katsumi.ui.LibraryViewModel
 import dev.katsumi.ui.ReviewScreen
 import dev.katsumi.ui.ScanState
+import dev.katsumi.data.ThemeMode
 import dev.katsumi.data.update.UpdateInfo
 import dev.katsumi.data.update.UpdateInstaller
 import dev.katsumi.data.update.UpdateUiState
@@ -71,7 +79,7 @@ private val TABS = listOf(
     Tab("Settings", R.drawable.ic_settings),
 )
 
-private enum class SettingsPage { List, Library, Account, About }
+private enum class SettingsPage { List, Appearance, Library, Playback, Subtitles, Account, About }
 
 class MainActivity : ComponentActivity() {
     private val vm: LibraryViewModel by viewModels()
@@ -102,12 +110,26 @@ class MainActivity : ComponentActivity() {
         }
         handleOAuthIntent(intent)
         setContent {
-            // Material You when the phone has it (Android 12+), else the app's dark scheme.
             val ctx = LocalContext.current
-            val scheme = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                dynamicDarkColorScheme(ctx)
-            } else {
-                darkColorScheme()
+            val appearance by vm.appearance.collectAsStateWithLifecycle()
+            val dark = when (appearance.theme) {
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+            // Material You when enabled and available (Android 12+), else the app scheme.
+            var scheme = when {
+                appearance.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+                    if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
+                dark -> darkColorScheme()
+                else -> lightColorScheme()
+            }
+            if (appearance.amoled && dark) {
+                scheme = scheme.copy(
+                    background = Color.Black,
+                    surface = Color.Black,
+                    surfaceContainer = Color(0xFF0A0A0A),
+                )
             }
             MaterialTheme(colorScheme = scheme) {
                 var tab by remember { mutableStateOf(0) }
@@ -192,7 +214,10 @@ private fun SettingsScreen(vm: LibraryViewModel, debuggable: Boolean) {
     var page by remember { mutableStateOf(SettingsPage.List) }
     when (page) {
         SettingsPage.List -> SettingsList(vm, onOpen = { page = it })
+        SettingsPage.Appearance -> SettingsAppearancePage(vm, onBack = { page = SettingsPage.List })
         SettingsPage.Library -> SettingsLibraryPage(vm, debuggable, onBack = { page = SettingsPage.List })
+        SettingsPage.Playback -> SettingsPlaybackPage(vm, onBack = { page = SettingsPage.List })
+        SettingsPage.Subtitles -> SettingsSubtitlesPage(vm, onBack = { page = SettingsPage.List })
         SettingsPage.Account -> SettingsAccountPage(vm, onBack = { page = SettingsPage.List })
         SettingsPage.About -> SettingsAboutPage(vm, onBack = { page = SettingsPage.List })
     }
@@ -209,13 +234,128 @@ private fun SettingsList(vm: LibraryViewModel, onOpen: (SettingsPage) -> Unit) {
             modifier = Modifier.padding(horizontal = 20.dp),
         )
         Spacer(Modifier.height(16.dp))
-        SettingsRow(R.drawable.ic_library, "Library", "Media folder, rescan") { onOpen(SettingsPage.Library) }
+        SettingsRow(R.drawable.ic_settings, "Appearance", "Theme, colours, AMOLED") { onOpen(SettingsPage.Appearance) }
+        SettingsRow(R.drawable.ic_library, "Library", "Media folder, rescan, local-only") { onOpen(SettingsPage.Library) }
+        SettingsRow(R.drawable.ic_play, "Playback", "Auto-hide, seek step, hold 2×") { onOpen(SettingsPage.Playback) }
+        SettingsRow(R.drawable.ic_info, "Subtitles", "Size, position, background") { onOpen(SettingsPage.Subtitles) }
         SettingsRow(
             R.drawable.ic_info,
             "Account",
             if (account.signedIn) "AniList: ${account.viewerName ?: "signed in"}" else "AniList sign-in, sync",
         ) { onOpen(SettingsPage.Account) }
         SettingsRow(R.drawable.ic_info, "About", "Katsumi $version") { onOpen(SettingsPage.About) }
+    }
+}
+
+@Composable
+private fun SettingsAppearancePage(vm: LibraryViewModel, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    val appearance by vm.appearance.collectAsStateWithLifecycle()
+    Column(Modifier.fillMaxSize()) {
+        PageHeader("Appearance", onBack)
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("Theme", style = MaterialTheme.typography.titleMedium)
+            OptionChips(
+                options = listOf(ThemeMode.SYSTEM to "System", ThemeMode.LIGHT to "Light", ThemeMode.DARK to "Dark"),
+                selected = appearance.theme,
+                onSelect = vm::setThemeMode,
+            )
+            SwitchRow(
+                "Material You colours",
+                "Use the phone's wallpaper palette (Android 12+)",
+                appearance.dynamicColor,
+                vm::setDynamicColor,
+            )
+            SwitchRow("AMOLED black", "Pure black background in dark theme", appearance.amoled, vm::setAmoled)
+        }
+    }
+}
+
+@Composable
+private fun SettingsPlaybackPage(vm: LibraryViewModel, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    val prefs by vm.playerPrefs.collectAsStateWithLifecycle()
+    Column(Modifier.fillMaxSize()) {
+        PageHeader("Playback", onBack)
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("Controls auto-hide", style = MaterialTheme.typography.titleMedium)
+            OptionChips(
+                options = listOf(2_000L to "2 s", 3_000L to "3 s", 5_000L to "5 s", 0L to "Never"),
+                selected = prefs.autoHideMs,
+                onSelect = vm::setAutoHideMs,
+            )
+            Text("Double-tap seek step", style = MaterialTheme.typography.titleMedium)
+            OptionChips(
+                options = listOf(5_000L to "5 s", 10_000L to "10 s", 30_000L to "30 s"),
+                selected = prefs.seekStepMs,
+                onSelect = vm::setSeekStepMs,
+            )
+            SwitchRow("Hold for 2× speed", "Long-press while playing", prefs.holdFor2x, vm::setHoldFor2x)
+        }
+    }
+}
+
+@Composable
+private fun SettingsSubtitlesPage(vm: LibraryViewModel, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    val prefs by vm.playerPrefs.collectAsStateWithLifecycle()
+    Column(Modifier.fillMaxSize()) {
+        PageHeader("Subtitles", onBack)
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("Font size", style = MaterialTheme.typography.titleMedium)
+            OptionChips(
+                options = listOf(80 to "80%", 100 to "100%", 120 to "120%", 150 to "150%"),
+                selected = prefs.subtitleSize,
+                onSelect = vm::setSubtitleSize,
+            )
+            Text("Position", style = MaterialTheme.typography.titleMedium)
+            OptionChips(
+                options = listOf(100 to "Bottom", 90 to "Default", 75 to "Low", 50 to "Middle"),
+                selected = prefs.subtitlePosition,
+                onSelect = vm::setSubtitlePosition,
+            )
+            Text("Background", style = MaterialTheme.typography.titleMedium)
+            OptionChips(
+                options = listOf(
+                    "outline" to "Outline",
+                    "background-box" to "Box",
+                    "shadow" to "Shadow",
+                    "none" to "None",
+                ),
+                selected = prefs.subtitleBackground,
+                onSelect = vm::setSubtitleBackground,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (subtitle != null) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun <T> OptionChips(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { (value, label) ->
+            FilterChip(selected = value == selected, onClick = { onSelect(value) }, label = { Text(label) })
+        }
     }
 }
 

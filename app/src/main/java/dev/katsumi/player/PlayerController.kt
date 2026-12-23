@@ -81,10 +81,10 @@ object PlayerGestures {
         else -> TapZone.MIDDLE
     }
 
-    /** Double-tap: left third -10s, right third +10s, middle does nothing. */
-    fun doubleTapDelta(xFraction: Float): Long = when (zone(xFraction)) {
-        TapZone.LEFT -> -DOUBLE_TAP_JUMP_MS
-        TapZone.RIGHT -> DOUBLE_TAP_JUMP_MS
+    /** Double-tap: left third -step, right third +step, middle does nothing. */
+    fun doubleTapDelta(xFraction: Float, stepMs: Long = DOUBLE_TAP_JUMP_MS): Long = when (zone(xFraction)) {
+        TapZone.LEFT -> -stepMs
+        TapZone.RIGHT -> stepMs
         TapZone.MIDDLE -> 0L
     }
 
@@ -113,6 +113,10 @@ class PlayerController(
     private val scope: CoroutineScope,
     private val clock: () -> Long = System::currentTimeMillis,
     private val writeIntervalMs: Long = DEFAULT_WRITE_INTERVAL_MS,
+    /** Double-tap seek step (Settings -> Playback). */
+    private val seekStepMs: Long = PlayerGestures.DOUBLE_TAP_JUMP_MS,
+    /** Whether the hold gesture switches to 2x (Settings -> Playback). */
+    private val holdFor2xEnabled: Boolean = true,
 ) {
     private val _state = MutableStateFlow(PlaybackState())
     val state: StateFlow<PlaybackState> = _state.asStateFlow()
@@ -234,14 +238,15 @@ class PlayerController(
         _state.update { it.copy(controlsVisible = false) }
     }
 
-    /** Double-tap: zones left/right ±10 s, middle does nothing. */
+    /** Double-tap: zones left/right ±seek step, middle does nothing. */
     fun onDoubleTap(xFraction: Float) {
-        val delta = PlayerGestures.doubleTapDelta(xFraction)
+        val delta = PlayerGestures.doubleTapDelta(xFraction, seekStepMs)
         if (delta != 0L) seekBy(delta)
     }
 
     /** Hold for 2x: saves the prior speed and applies HOLD_SPEED. */
     fun onHoldStart() {
+        if (!holdFor2xEnabled) return
         val cur = _state.value
         if (cur.holdSpeedActive) return
         priorSpeed = cur.speed
