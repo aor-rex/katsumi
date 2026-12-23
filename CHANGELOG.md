@@ -5,7 +5,7 @@ release workflow copies the matching section into the GitHub release notes and
 the app shows it once after an update. `app/src/main/assets/changelog.md` is the
 app's copy of this file — keep the two in sync.
 
-## Unreleased
+## v0.3.0-alpha
 
 - In-app update download no longer hangs at 0 % (streaming download + timeouts).
 - Local-only library switch: no AniList or Kitsu calls; scans, playback, progress and saved overrides keep working.
