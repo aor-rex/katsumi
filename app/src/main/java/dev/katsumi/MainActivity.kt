@@ -65,6 +65,7 @@ import dev.katsumi.ui.LibraryScreen
 import dev.katsumi.ui.LibraryViewModel
 import dev.katsumi.ui.ReviewScreen
 import dev.katsumi.ui.ScanState
+import dev.katsumi.ui.UiFormat
 import dev.katsumi.data.ThemeMode
 import dev.katsumi.data.update.UpdateInfo
 import dev.katsumi.data.update.UpdateInstaller
@@ -79,7 +80,7 @@ private val TABS = listOf(
     Tab("Settings", R.drawable.ic_settings),
 )
 
-private enum class SettingsPage { List, Appearance, Library, Playback, Subtitles, Account, About }
+private enum class SettingsPage { List, Appearance, Library, Playback, Subtitles, Statistics, Account, About }
 
 class MainActivity : ComponentActivity() {
     private val vm: LibraryViewModel by viewModels()
@@ -218,6 +219,7 @@ private fun SettingsScreen(vm: LibraryViewModel, debuggable: Boolean) {
         SettingsPage.Library -> SettingsLibraryPage(vm, debuggable, onBack = { page = SettingsPage.List })
         SettingsPage.Playback -> SettingsPlaybackPage(vm, onBack = { page = SettingsPage.List })
         SettingsPage.Subtitles -> SettingsSubtitlesPage(vm, onBack = { page = SettingsPage.List })
+        SettingsPage.Statistics -> SettingsStatisticsPage(vm, onBack = { page = SettingsPage.List })
         SettingsPage.Account -> SettingsAccountPage(vm, onBack = { page = SettingsPage.List })
         SettingsPage.About -> SettingsAboutPage(vm, onBack = { page = SettingsPage.List })
     }
@@ -238,6 +240,7 @@ private fun SettingsList(vm: LibraryViewModel, onOpen: (SettingsPage) -> Unit) {
         SettingsRow(R.drawable.ic_library, "Library", "Media folder, rescan, local-only") { onOpen(SettingsPage.Library) }
         SettingsRow(R.drawable.ic_play, "Playback", "Auto-hide, seek step, hold 2×") { onOpen(SettingsPage.Playback) }
         SettingsRow(R.drawable.ic_info, "Subtitles", "Size, position, background") { onOpen(SettingsPage.Subtitles) }
+        SettingsRow(R.drawable.ic_history, "Statistics", "Episodes watched, time watched") { onOpen(SettingsPage.Statistics) }
         SettingsRow(
             R.drawable.ic_info,
             "Account",
@@ -326,6 +329,29 @@ private fun SettingsSubtitlesPage(vm: LibraryViewModel, onBack: () -> Unit) {
                 onSelect = vm::setSubtitleBackground,
             )
         }
+    }
+}
+
+@Composable
+private fun SettingsStatisticsPage(vm: LibraryViewModel, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    val stats by vm.stats.collectAsStateWithLifecycle()
+    Column(Modifier.fillMaxSize()) {
+        PageHeader("Statistics", onBack)
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            StatRow("Shows in library", stats.shows.toString())
+            StatRow("Episodes watched", stats.watchedEpisodes.toString())
+            StatRow("Episodes in progress", stats.inProgressEpisodes.toString())
+            StatRow("Time watched", UiFormat.duration(stats.watchedMs))
+        }
+    }
+}
+
+@Composable
+private fun StatRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Text(value, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
     }
 }
 

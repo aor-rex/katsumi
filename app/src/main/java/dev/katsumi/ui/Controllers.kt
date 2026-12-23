@@ -268,6 +268,11 @@ class ShowDetailController(
         scope.launch { runCatching { repo.refreshSynopsesIfMissing(mediaId) } }
     }
 
+    /** Manual watched toggle on an episode row (writes progress + outbox). */
+    fun toggleWatched(number: Int, watched: Boolean) {
+        scope.launch { runCatching { repo.setEpisodeWatched(mediaId, number, watched) } }
+    }
+
     /** Manual refresh: re-pull the list (two-way) and force-refresh the details. */
     fun refresh() {
         scope.launch {

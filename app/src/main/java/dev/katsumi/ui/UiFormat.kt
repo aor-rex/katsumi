@@ -87,6 +87,14 @@ object UiFormat {
         return "$pct% · ${clock(item.positionMs)} / ${clock(item.durationMs)}"
     }
 
+    /** `3h 42m` / `42m` for a watched-time total. */
+    fun duration(ms: Long): String {
+        val minutes = ms.coerceAtLeast(0L) / 60_000L
+        val h = minutes / 60
+        val m = minutes % 60
+        return if (h > 0) "${h}h ${m}m" else "${m}m"
+    }
+
     /** `7m 12s` / `1h 02m`. Rounds down to the second. */
     fun clock(ms: Long): String {
         val totalSeconds = (ms.coerceAtLeast(0L) / 1000L)

@@ -544,6 +544,7 @@ fun ShowDetailScreen(controller: ShowDetailController, onBack: () -> Unit) {
                         snackbar.showSnackbar("Rescan from Settings → Library to re-apply matches")
                     }
                 },
+                onToggleWatched = { row -> controller.toggleWatched(row.number, !row.watched) },
             )
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
@@ -568,6 +569,7 @@ private fun ShowDetailContent(
     onBack: () -> Unit,
     onPlay: (EpisodeRow) -> Unit,
     onRematch: () -> Unit,
+    onToggleWatched: (EpisodeRow) -> Unit = {},
     onRefresh: () -> Unit = {},
 ) {
     LazyColumn(Modifier.fillMaxSize()) {
@@ -637,7 +639,7 @@ private fun ShowDetailContent(
         }
         item { AniListDetailsBlock(detail) }
         items(detail.episodes, key = { it.number }) { row ->
-            EpisodeItem(row = row, onClick = { onPlay(row) })
+            EpisodeItem(row = row, onClick = { onPlay(row) }, onToggleWatched = { onToggleWatched(row) })
         }
         item { Spacer(Modifier.height(24.dp)) }
     }
@@ -696,7 +698,7 @@ private fun AniListDetailsBlock(detail: ShowDetail) {
 }
 
 @Composable
-private fun EpisodeItem(row: EpisodeRow, onClick: () -> Unit) {
+private fun EpisodeItem(row: EpisodeRow, onClick: () -> Unit, onToggleWatched: () -> Unit = {}) {
     ElevatedCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -732,16 +734,22 @@ private fun EpisodeItem(row: EpisodeRow, onClick: () -> Unit) {
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
                     )
-                    row.watched -> Text(
-                        "✓",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
                     row.inProgress -> Text(
                         "RESUME",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                IconButton(onClick = onToggleWatched) {
+                    Icon(
+                        painterResource(R.drawable.ic_check),
+                        contentDescription = if (row.watched) "Mark unwatched" else "Mark watched",
+                        tint = if (row.watched) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                        },
                     )
                 }
             }

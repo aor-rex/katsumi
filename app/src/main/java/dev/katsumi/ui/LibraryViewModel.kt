@@ -21,6 +21,7 @@ import dev.katsumi.data.details.ShowDetailsRepository
 import dev.katsumi.data.episodes.EpisodeSynopsisFiller
 import dev.katsumi.data.kitsu.KitsuClient
 import dev.katsumi.data.library.LibraryRepository
+import dev.katsumi.data.library.LibraryStats
 import dev.katsumi.data.library.RoomLibraryRepository
 import dev.katsumi.data.library.ScannedFile
 import dev.katsumi.data.match.MatchResolver
@@ -117,7 +118,12 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         matcher = matcher,
         details = detailsRepo,
         synopses = synopsisFiller,
+        outboxDao = db.outboxDao(),
     )
+
+    /** Settings -> Statistics totals. */
+    val stats: StateFlow<LibraryStats> =
+        repository.observeStats().stateIn(viewModelScope, SharingStarted.Eagerly, LibraryStats())
 
     val library = LibraryController(repository, viewModelScope)
     val review = ReviewQueueController(repository, viewModelScope, localOnly = { localOnly.value })

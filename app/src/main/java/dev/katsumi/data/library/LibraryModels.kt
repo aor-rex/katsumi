@@ -122,6 +122,15 @@ data class ContinueItem(
     val updatedAt: Long = 0L,
 )
 
+/** Totals for Settings -> Statistics, from the local progress table. */
+data class LibraryStats(
+    val shows: Int = 0,
+    val watchedEpisodes: Int = 0,
+    val inProgressEpisodes: Int = 0,
+    /** Summed runtime of watched episodes (only where the duration is known). */
+    val watchedMs: Long = 0L,
+)
+
 /** Counts for the library header, the review footer and Settings -> Library. */
 data class LibraryCounts(
     val shows: Int = 0,

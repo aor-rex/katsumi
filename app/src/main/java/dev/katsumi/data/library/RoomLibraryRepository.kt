@@ -9,6 +9,7 @@ import dev.katsumi.data.db.ContinueRow
 import dev.katsumi.data.db.EpisodeEntity
 import dev.katsumi.data.db.FileMappingEntity
 import dev.katsumi.data.db.LibraryDao
+import dev.katsumi.data.db.OutboxDao
 import dev.katsumi.data.db.ProgressEntity
 import dev.katsumi.data.db.ShowCardRow
 import dev.katsumi.data.db.ShowEntity
@@ -17,6 +18,8 @@ import dev.katsumi.data.db.upsertShowPreservingDetails
 import dev.katsumi.data.match.Matcher
 import dev.katsumi.data.match.OverrideStore
 import dev.katsumi.data.match.ScanImporter
+import dev.katsumi.data.playback.EpisodeProgress
+import dev.katsumi.data.playback.PlaybackPolicy
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -35,6 +38,7 @@ class RoomLibraryRepository(
     private val clock: () -> Long = System::currentTimeMillis,
     private val details: DetailsRefresher? = null,
     private val synopses: EpisodeSynopsisFiller? = null,
+    private val outboxDao: OutboxDao? = null,
 ) : LibraryRepository {
 
     override fun observeReviewItems(): Flow<List<ReviewItem>> =
@@ -128,6 +132,49 @@ class RoomLibraryRepository(
     override suspend fun refreshSynopsesIfMissing(mediaId: Long) {
         runCatching { synopses?.fill(mediaId) }
     }
+
+    /**
+     * Manual watched toggle from the show page: writes the progress row and,
+     * when syncing is configured, the matching outbox row (same idempotent
+     * key as playback), so AniList gets the change on the next drain.
+     */
+    override suspend fun setEpisodeWatched(mediaId: Long, episode: Int, watched: Boolean) {
+        val now = clock()
+        val existing = dao.progressFor(mediaId, episode)
+        val progress = ProgressEntity(
+            mediaId = mediaId,
+            episode = episode,
+            positionMs = if (watched) existing?.durationMs ?: 0L else 0L,
+            durationMs = existing?.durationMs ?: 0L,
+            watched = watched,
+            updatedAt = now,
+        )
+        dao.upsertProgress(progress)
+        val outbox = outboxDao ?: return
+        outbox.upsert(
+            PlaybackPolicy.outboxFor(
+                EpisodeProgress(
+                    mediaId = mediaId,
+                    episode = episode,
+                    positionMs = progress.positionMs,
+                    durationMs = progress.durationMs,
+                    watched = watched,
+                    updatedAt = now,
+                ),
+                dao.getShow(mediaId)?.episodes,
+            ),
+        )
+    }
+
+    override fun observeStats(): Flow<LibraryStats> =
+        combine(dao.observeShows(), dao.observeStats()) { shows, row ->
+            LibraryStats(
+                shows = shows.size,
+                watchedEpisodes = row.watchedEpisodes,
+                inProgressEpisodes = row.inProgressEpisodes,
+                watchedMs = row.watchedMs,
+            )
+        }
 
     private fun FileMappingEntity.toReviewItem(): ReviewItem = ReviewItem(
         fileUri = fileUri,

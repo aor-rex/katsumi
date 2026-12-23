@@ -2,6 +2,7 @@ package dev.katsumi.data.library
 
 import dev.katsumi.data.anilist.ApiResult
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 /**
  * Single read/write entry the UI controllers use. The Room implementation is
@@ -50,4 +51,10 @@ interface LibraryRepository {
      * episode has none. Silent on failure; a no-op by default.
      */
     suspend fun refreshSynopsesIfMissing(mediaId: Long) {}
+
+    /** Marks one episode watched/unwatched by hand (writes progress + outbox). */
+    suspend fun setEpisodeWatched(mediaId: Long, episode: Int, watched: Boolean) {}
+
+    /** Totals for Settings -> Statistics. */
+    fun observeStats(): Flow<LibraryStats> = flowOf(LibraryStats())
 }
