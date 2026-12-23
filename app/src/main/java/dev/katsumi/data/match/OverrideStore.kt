@@ -62,6 +62,8 @@ class MatchResolver(
     private val tracker: AniListTracker,
     private val matcher: Matcher = Matcher(),
     private val relations: AniListRelationsApi? = null,
+    /** Local-only library: when true no AniList search is made. */
+    private val localOnly: () -> Boolean = { false },
 ) {
     /** Relations per media id, cached for the life of the resolver (one app session). */
     private val relationCache = mutableMapOf<Long, List<RelatedEdge>>()
@@ -82,6 +84,12 @@ class MatchResolver(
                 confidence = 1.0,
                 viaOverride = true,
             )
+        }
+        if (localOnly()) {
+            // No network: the file stays pending in the review queue (the local
+            // override above still applied). A later scan with the mode off
+            // matches it.
+            return MatchOutcome.Review(parsed.title, emptyList(), MatchOutcome.Review.Reason.LOCAL_ONLY)
         }
         return when (val result = tracker.search(parsed.title)) {
             is ApiResult.Success -> normalise(matcher.match(parsed, result.value), parsed)

@@ -21,6 +21,13 @@ data class ShowCardRow(
     val currentEpisode: Int,
 )
 
+/** Aggregate row behind Settings -> Statistics. */
+data class StatsRow(
+    val watchedEpisodes: Int,
+    val inProgressEpisodes: Int,
+    val watchedMs: Long,
+)
+
 /** Row behind the Continue tab: most recent started, unwatched episode. */
 data class ContinueRow(
     val mediaId: Long,
@@ -149,6 +156,15 @@ interface LibraryDao {
 
     @Query("SELECT * FROM progress WHERE mediaId = :mediaId ORDER BY episode")
     fun observeProgressForMedia(mediaId: Long): Flow<List<ProgressEntity>>
+
+    /** Settings -> Statistics: watched / in-progress totals and watched runtime. */
+    @Query(
+        "SELECT COALESCE(SUM(CASE WHEN watched = 1 THEN 1 ELSE 0 END), 0) AS watchedEpisodes, " +
+            "COALESCE(SUM(CASE WHEN watched = 0 AND positionMs > 0 THEN 1 ELSE 0 END), 0) AS inProgressEpisodes, " +
+            "COALESCE(SUM(CASE WHEN watched = 1 THEN durationMs ELSE 0 END), 0) AS watchedMs " +
+            "FROM progress",
+    )
+    fun observeStats(): Flow<StatsRow>
 
     /** Continue tab: the most recently updated started-but-unwatched episode. */
     @Query(

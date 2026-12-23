@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * Player seam: the Android implementation drives libmpv ([MpvEngine]); unit
@@ -54,6 +55,10 @@ data class PlaybackState(
     val volume: Float = 1f,
     val watched: Boolean = false,
     val subtitleLabel: String? = null,
+    /** Transient HUD text for a gesture ("Volume 60%"), null when idle. */
+    val gestureHud: String? = null,
+    /** Increments on every gesture so the UI can show the HUD briefly. */
+    val gestureSeq: Int = 0,
 ) {
     val progressFraction: Float
         get() = if (durationMs > 0L) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
@@ -76,10 +81,10 @@ object PlayerGestures {
         else -> TapZone.MIDDLE
     }
 
-    /** Double-tap: left third -10s, right third +10s, middle does nothing. */
-    fun doubleTapDelta(xFraction: Float): Long = when (zone(xFraction)) {
-        TapZone.LEFT -> -DOUBLE_TAP_JUMP_MS
-        TapZone.RIGHT -> DOUBLE_TAP_JUMP_MS
+    /** Double-tap: left third -step, right third +step, middle does nothing. */
+    fun doubleTapDelta(xFraction: Float, stepMs: Long = DOUBLE_TAP_JUMP_MS): Long = when (zone(xFraction)) {
+        TapZone.LEFT -> -stepMs
+        TapZone.RIGHT -> stepMs
         TapZone.MIDDLE -> 0L
     }
 
@@ -108,6 +113,10 @@ class PlayerController(
     private val scope: CoroutineScope,
     private val clock: () -> Long = System::currentTimeMillis,
     private val writeIntervalMs: Long = DEFAULT_WRITE_INTERVAL_MS,
+    /** Double-tap seek step (Settings -> Playback). */
+    private val seekStepMs: Long = PlayerGestures.DOUBLE_TAP_JUMP_MS,
+    /** Whether the hold gesture switches to 2x (Settings -> Playback). */
+    private val holdFor2xEnabled: Boolean = true,
 ) {
     private val _state = MutableStateFlow(PlaybackState())
     val state: StateFlow<PlaybackState> = _state.asStateFlow()
@@ -224,14 +233,20 @@ class PlayerController(
         _state.update { it.copy(controlsVisible = !it.controlsVisible) }
     }
 
-    /** Double-tap: zones left/right ±10 s, middle does nothing. */
+    /** Auto-hide (and other callers) can dismiss the overlay without a tap. */
+    fun hideControls() {
+        _state.update { it.copy(controlsVisible = false) }
+    }
+
+    /** Double-tap: zones left/right ±seek step, middle does nothing. */
     fun onDoubleTap(xFraction: Float) {
-        val delta = PlayerGestures.doubleTapDelta(xFraction)
+        val delta = PlayerGestures.doubleTapDelta(xFraction, seekStepMs)
         if (delta != 0L) seekBy(delta)
     }
 
     /** Hold for 2x: saves the prior speed and applies HOLD_SPEED. */
     fun onHoldStart() {
+        if (!holdFor2xEnabled) return
         val cur = _state.value
         if (cur.holdSpeedActive) return
         priorSpeed = cur.speed
@@ -256,13 +271,21 @@ class PlayerController(
 
     fun adjustVolumeBy(delta: Float) {
         val volume = PlayerGestures.adjust(state.value.volume, delta)
-        _state.update { it.copy(volume = volume) }
+        _state.update {
+            it.copy(volume = volume, gestureHud = "Volume ${(volume * 100).roundToInt()}%", gestureSeq = it.gestureSeq + 1)
+        }
         engine.setVolume(volume)
     }
 
     fun adjustBrightnessBy(delta: Float) {
         val brightness = PlayerGestures.adjust(state.value.brightness, delta)
-        _state.update { it.copy(brightness = brightness) }
+        _state.update {
+            it.copy(
+                brightness = brightness,
+                gestureHud = "Brightness ${(brightness * 100).roundToInt()}%",
+                gestureSeq = it.gestureSeq + 1,
+            )
+        }
         engine.setBrightness(brightness)
     }
 

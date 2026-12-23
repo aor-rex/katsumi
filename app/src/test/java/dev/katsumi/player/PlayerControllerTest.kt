@@ -330,6 +330,42 @@ class PlayerControllerTest {
     }
 
     @Test
+    fun W3G8_seekStepSettingChangesTheDoubleTapJump() = runTest {
+        val c = PlayerController(engine = engine, store = store, scope = this, clock = { now }, seekStepMs = 30_000L)
+        c.open(request(episode = 5))
+        advanceUntilIdle()
+        c.seekTo(60_000L)
+
+        c.onDoubleTap(0.9f) // right third: forward by the configured step
+
+        assertEquals(90_000L, c.state.value.positionMs)
+    }
+
+    @Test
+    fun W3G9_holdFor2xCanBeDisabled() = runTest {
+        val c = PlayerController(engine = engine, store = store, scope = this, clock = { now }, holdFor2xEnabled = false)
+        c.open(request(episode = 5))
+        advanceUntilIdle()
+
+        c.onHoldStart()
+
+        assertFalse(c.state.value.holdSpeedActive)
+        assertEquals(1.0, c.state.value.speed, 0.0)
+        assertTrue(engine.speeds.none { it == 2.0 })
+    }
+
+    @Test
+    fun W3G7_gestureHudReportsVolumeAndBrightness() = runTest {
+        val c = controller(this)
+        c.swipeVertical(0.8f, -0.5f) // right half: volume
+        assertEquals("Volume 50%", c.state.value.gestureHud)
+        assertEquals(1, c.state.value.gestureSeq)
+        c.swipeVertical(0.2f, -0.5f) // left half: brightness
+        assertEquals("Brightness 50%", c.state.value.gestureHud)
+        assertEquals(2, c.state.value.gestureSeq)
+    }
+
+    @Test
     fun W3G4_swipeBrightnessVolumeClampedAndRoutedByScreenHalf() = runTest {
         val c = controller(this)
         c.open(request(episode = 5))
@@ -352,6 +388,15 @@ class PlayerControllerTest {
         assertEquals(0f, c.state.value.volume, 0.001f)
         c.swipeVertical(0.8f, 2f) // clamp at 1
         assertEquals(1f, c.state.value.volume, 0.001f)
+    }
+
+    @Test
+    fun W3G6_hideControlsDismissesTheOverlay() = runTest {
+        // Same state machine the 3 s auto-hide uses.
+        val c = controller(this)
+        assertTrue(c.state.value.controlsVisible)
+        c.hideControls()
+        assertFalse(c.state.value.controlsVisible)
     }
 
     @Test

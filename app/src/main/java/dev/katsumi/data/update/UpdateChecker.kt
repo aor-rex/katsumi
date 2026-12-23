@@ -2,19 +2,22 @@ package dev.katsumi.data.update
 
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.onDownload
 import io.ktor.client.request.get
 import io.ktor.client.request.header
+import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.isSuccess
-import io.ktor.utils.io.readAvailable
+import io.ktor.utils.io.copyTo
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.nio.channels.Channels
 
 /** One available GitHub release update. */
 data class UpdateInfo(
@@ -100,6 +103,13 @@ class UpdateChecker(
 
         fun defaultHttpClient(): HttpClient = HttpClient(OkHttp) {
             expectSuccess = false
+            // A stalled release download must fail and be retried, not hang
+            // forever with the UI stuck on "Downloading 0%".
+            install(HttpTimeout) {
+                connectTimeoutMillis = 15_000
+                socketTimeoutMillis = 30_000
+                requestTimeoutMillis = 10 * 60_000
+            }
         }
     }
 }
@@ -114,33 +124,30 @@ class UpdateDownloader(
         onProgress: (Float) -> Unit = {},
     ): File? {
         return try {
-            val response = http.get(info.apkUrl) {
+            // The streaming API (prepareGet + execute), not a plain get: the
+            // response body is consumed inside the block through copyTo, the
+            // path Ktor supports for large downloads.
+            http.prepareGet(info.apkUrl) {
                 header(HttpHeaders.UserAgent, "Katsumi")
                 onDownload { bytesSentTotal, contentLength ->
                     if (contentLength != null && contentLength > 0L) {
                         onProgress((bytesSentTotal.toFloat() / contentLength).coerceIn(0f, 1f))
                     }
                 }
-            }
-            if (!response.status.isSuccess()) return null
-            dest.parentFile?.mkdirs()
-            val channel = response.bodyAsChannel()
-            val buffer = ByteArray(64 * 1024)
-            var total = 0L
-            dest.outputStream().use { out ->
-                while (true) {
-                    val read = channel.readAvailable(buffer, 0, buffer.size)
-                    if (read <= 0) break
-                    out.write(buffer, 0, read)
-                    total += read
+            }.execute { response ->
+                if (!response.status.isSuccess()) return@execute null
+                dest.parentFile?.mkdirs()
+                dest.outputStream().use { out ->
+                    response.bodyAsChannel().copyTo(Channels.newChannel(out))
+                }
+                if (dest.length() <= 0L) {
+                    dest.delete()
+                    null
+                } else {
+                    onProgress(1f)
+                    dest
                 }
             }
-            if (total <= 0L) {
-                dest.delete()
-                return null
-            }
-            onProgress(1f)
-            dest
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

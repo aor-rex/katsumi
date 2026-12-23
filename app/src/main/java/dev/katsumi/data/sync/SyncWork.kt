@@ -30,6 +30,8 @@ class OutboxDrainWorker(
     override suspend fun doWork(): Result {
         val app = applicationContext
         val settings = SettingsRepository(app)
+        // Local-only library: never drain or pull, even if work was scheduled.
+        if (settings.localOnly.first()) return Result.success()
         // QA follow-up: encrypt a legacy plaintext token before using it.
         runCatching { settings.migrateLegacyAniListToken() }
         val token = settings.anilistToken.first()

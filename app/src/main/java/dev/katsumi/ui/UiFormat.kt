@@ -20,7 +20,11 @@ object UiFormat {
      * Resolution and confidence are omitted when the scan did not produce them.
      */
     fun parseLine(item: ReviewItem): String {
-        val parts = mutableListOf("title \"${item.title}\"", "ep ${item.episode}")
+        val parts = mutableListOf("title \"${item.title}\"")
+        // Season 1 is the default and would be noise on every row; a real
+        // season number is what tells S02E01 apart from S01E01.
+        if (item.season > 1) parts += "S${item.season}"
+        parts += "ep ${item.episode}"
         item.resolution?.takeIf { it.isNotBlank() }?.let { parts += it }
         parts += item.confidencePercent?.let { "$it% confident" } ?: "no candidates"
         return "parsed: " + parts.joinToString(" · ")
@@ -81,6 +85,14 @@ object UiFormat {
             0
         }
         return "$pct% · ${clock(item.positionMs)} / ${clock(item.durationMs)}"
+    }
+
+    /** `3h 42m` / `42m` for a watched-time total. */
+    fun duration(ms: Long): String {
+        val minutes = ms.coerceAtLeast(0L) / 60_000L
+        val h = minutes / 60
+        val m = minutes % 60
+        return if (h > 0) "${h}h ${m}m" else "${m}m"
     }
 
     /** `7m 12s` / `1h 02m`. Rounds down to the second. */

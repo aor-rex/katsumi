@@ -102,6 +102,7 @@ class RoomLibraryRepositoryTest {
             tracker = tracker,
             matcher = matcher,
             clock = { now },
+            outboxDao = db.outboxDao(),
         )
     }
 
@@ -158,7 +159,7 @@ class RoomLibraryRepositoryTest {
         assertEquals(1, counts.unmatchedFiles)
         assertEquals(0, counts.matchedFiles)
         assertEquals(0, counts.shows)
-        assertEquals("parsed: title \"Frieren\" · ep 15 · 1080p · 100% confident", dev.katsumi.ui.UiFormat.parseLine(item))
+        assertEquals("parsed: title \"Frieren\" · S2 · ep 15 · 1080p · 100% confident", dev.katsumi.ui.UiFormat.parseLine(item))
     }
 
     @Test
@@ -452,5 +453,31 @@ class RoomLibraryRepositoryTest {
         val before = tracker.calls
         assertEquals(emptyList<MatchCandidate>(), (repo.search("   ") as ApiResult.Success).value)
         assertEquals(before, tracker.calls)
+    }
+
+    @Test
+    fun W6S1_manualWatchedToggleWritesProgressOutboxAndStats() = runBlocking {
+        val repo = buildRepo(FakeTracker { ApiResult.Success(emptyList()) })
+        dao.upsertShow(ShowEntity(mediaId = 154587L, title = "Frieren", episodes = 28, updatedAt = 1L))
+        dao.upsertEpisodes(listOf(EpisodeEntity(154587L, 5)))
+
+        repo.setEpisodeWatched(154587L, 5, true)
+
+        val progress = dao.progressFor(154587L, 5)!!
+        assertTrue(progress.watched)
+        assertEquals(now, progress.updatedAt)
+        val outbox = db.outboxDao().find(154587L, 5)!!
+        assertEquals(5, outbox.progress)
+        assertEquals("CURRENT", outbox.status)
+
+        val stats = repo.observeStats().first()
+        assertEquals(1, stats.shows)
+        assertEquals(1, stats.watchedEpisodes)
+        assertEquals(0, stats.inProgressEpisodes)
+
+        // Unticking clears watched and queues the corrected AniList progress.
+        repo.setEpisodeWatched(154587L, 5, false)
+        assertFalse(dao.progressFor(154587L, 5)!!.watched)
+        assertEquals(4, db.outboxDao().find(154587L, 5)!!.progress)
     }
 }

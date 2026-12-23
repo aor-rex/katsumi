@@ -76,6 +76,20 @@ class Wave5DetailsControllerTest {
     }
 
     @Test
+    fun W5C5_reopeningThePageRetriesStaleDetails() = runTest {
+        val repo = FakeLibraryRepository()
+        repo.details[154587] = MutableStateFlow(detail())
+        val controller = ShowDetailController(repo, 154587, backgroundScope)
+        runCurrent()
+        assertEquals(1, repo.staleDetailRefreshes.size) // first open
+
+        // Re-entering the screen calls onOpen again: a failed first fetch retries.
+        controller.onOpen()
+        runCurrent()
+        assertEquals(listOf(154587L, 154587L), repo.staleDetailRefreshes)
+    }
+
+    @Test
     fun W5C3_pageWithoutCachedDetailsHasNoExtraFields() = runTest {
         val repo = FakeLibraryRepository()
         repo.details[154587] = MutableStateFlow(

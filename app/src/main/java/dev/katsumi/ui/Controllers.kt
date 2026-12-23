@@ -48,6 +48,8 @@ data class ReviewQueueUiState(
 class ReviewQueueController(
     private val repo: LibraryRepository,
     private val scope: CoroutineScope,
+    /** Local-only library: manual AniList search is unavailable when true. */
+    private val localOnly: () -> Boolean = { false },
 ) {
     private val _state = MutableStateFlow(ReviewQueueUiState())
     val state: StateFlow<ReviewQueueUiState> = _state.asStateFlow()
@@ -93,6 +95,19 @@ class ReviewQueueController(
         val search = _state.value.search as? ManualSearchState.Open ?: return
         val query = search.query.trim()
         if (query.isEmpty() || search.loading) return
+        if (localOnly()) {
+            _state.update { current ->
+                val open = current.search as? ManualSearchState.Open ?: return@update current
+                current.copy(
+                    search = open.copy(
+                        loading = false,
+                        error = "Local-only library — AniList search is off",
+                        searched = true,
+                    ),
+                )
+            }
+            return
+        }
         _state.update { current ->
             val open = current.search as? ManualSearchState.Open ?: return@update current
             current.copy(search = open.copy(loading = true, error = null))
@@ -241,6 +256,21 @@ class ShowDetailController(
         // Per-episode synopses come from the secondary source; silent and only
         // for episodes that have none yet.
         scope.launch { runCatching { repo.refreshSynopsesIfMissing(mediaId) } }
+    }
+
+    /**
+     * Called every time the page is shown again: a failed first fetch (offline
+     * moment) is retried instead of leaving blank metadata for the session.
+     * Cache freshness still prevents network calls when the data is fresh.
+     */
+    fun onOpen() {
+        scope.launch { runCatching { repo.refreshDetailsIfStale(mediaId) } }
+        scope.launch { runCatching { repo.refreshSynopsesIfMissing(mediaId) } }
+    }
+
+    /** Manual watched toggle on an episode row (writes progress + outbox). */
+    fun toggleWatched(number: Int, watched: Boolean) {
+        scope.launch { runCatching { repo.setEpisodeWatched(mediaId, number, watched) } }
     }
 
     /** Manual refresh: re-pull the list (two-way) and force-refresh the details. */

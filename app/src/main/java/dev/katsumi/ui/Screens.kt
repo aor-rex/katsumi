@@ -44,6 +44,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -120,6 +121,7 @@ fun ReviewScreen(vm: LibraryViewModel) {
                         onSubmitSearch = vm.review::submitSearch,
                         onCancelSearch = vm.review::cancelSearch,
                         onPickSearchResult = vm.review::pickSearchResult,
+                        onDisableLocalOnly = { vm.setLocalOnly(false) },
                     )
                 }
                 item { AutoMatchedFooter(state.autoMatchedFiles) }
@@ -138,7 +140,11 @@ private fun ReviewCard(
     onSubmitSearch: () -> Unit,
     onCancelSearch: () -> Unit,
     onPickSearchResult: (MatchCandidate) -> Unit,
+    onDisableLocalOnly: () -> Unit,
 ) {
+    // One save per row: a second tap while the first is in flight must not
+    // write the override twice (the row leaves when Room re-emits).
+    var resolving by remember(item.fileUri) { mutableStateOf(false) }
     ElevatedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(item.fileName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -154,7 +160,11 @@ private fun ReviewCard(
                         CandidateTile(
                             candidate = candidate,
                             picked = index == 0 && item.candidates.size > 1,
-                            onClick = { onPick(candidate) },
+                            enabled = !resolving,
+                            onClick = {
+                                resolving = true
+                                onPick(candidate)
+                            },
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -168,12 +178,18 @@ private fun ReviewCard(
                             "No AniList match — search manually"
                         dev.katsumi.data.library.ReviewReason.AMBIGUOUS ->
                             "No candidate stored — search manually"
+                        dev.katsumi.data.library.ReviewReason.LOCAL_ONLY ->
+                            "Local-only library — AniList matching is off"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (search == null) {
+            if (item.reason == dev.katsumi.data.library.ReviewReason.LOCAL_ONLY) {
+                TextButton(onClick = onDisableLocalOnly, modifier = Modifier.fillMaxWidth()) {
+                    Text("turn off local-only mode to match this")
+                }
+            } else if (search == null) {
                 TextButton(onClick = onOpenSearch, modifier = Modifier.fillMaxWidth()) {
                     Text("neither? search manually →")
                 }
@@ -196,6 +212,7 @@ private fun CandidateTile(
     picked: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     val shape = RoundedCornerShape(14.dp)
     Column(
@@ -203,7 +220,7 @@ private fun CandidateTile(
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .then(if (picked) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(bottom = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -302,7 +319,7 @@ private fun AutoMatchedFooter(autoMatchedFiles: Int) {
     ElevatedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                "AUTO-MATCHED $autoMatchedFiles FILES ✓",
+                "$autoMatchedFiles ${plural(autoMatchedFiles, "file")} auto-matched ✓",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold,
@@ -416,7 +433,8 @@ private fun LibraryGridScreen(vm: LibraryViewModel, onOpenShow: (Long) -> Unit) 
                     )
                 }
                 else -> LazyVerticalGrid(
-                    columns = GridCells.Fixed(3),
+                    // Two large covers per row: readable titles on a phone.
+                    columns = GridCells.Fixed(2),
                     contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -487,6 +505,8 @@ fun ShowDetailScreen(controller: ShowDetailController, onBack: () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
+    // Reopening the page retries a fetch that failed the first time.
+    LaunchedEffect(controller) { controller.onOpen() }
     Box(Modifier.fillMaxSize()) {
         when (val s = state) {
             ShowDetailUiState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -524,6 +544,7 @@ fun ShowDetailScreen(controller: ShowDetailController, onBack: () -> Unit) {
                         snackbar.showSnackbar("Rescan from Settings → Library to re-apply matches")
                     }
                 },
+                onToggleWatched = { row -> controller.toggleWatched(row.number, !row.watched) },
             )
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
@@ -548,6 +569,7 @@ private fun ShowDetailContent(
     onBack: () -> Unit,
     onPlay: (EpisodeRow) -> Unit,
     onRematch: () -> Unit,
+    onToggleWatched: (EpisodeRow) -> Unit = {},
     onRefresh: () -> Unit = {},
 ) {
     LazyColumn(Modifier.fillMaxSize()) {
@@ -557,7 +579,11 @@ private fun ShowDetailContent(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(Brush.verticalGradient(listOf(Color(0x33000000), Color(0xF00B0E14)))),
+                        .background(
+                        Brush.verticalGradient(
+                            listOf(Color(0x33000000), MaterialTheme.colorScheme.background.copy(alpha = 0.94f)),
+                        ),
+                    ),
                 )
                 IconButton(
                     onClick = onBack,
@@ -613,7 +639,7 @@ private fun ShowDetailContent(
         }
         item { AniListDetailsBlock(detail) }
         items(detail.episodes, key = { it.number }) { row ->
-            EpisodeItem(row = row, onClick = { onPlay(row) })
+            EpisodeItem(row = row, onClick = { onPlay(row) }, onToggleWatched = { onToggleWatched(row) })
         }
         item { Spacer(Modifier.height(24.dp)) }
     }
@@ -672,7 +698,7 @@ private fun AniListDetailsBlock(detail: ShowDetail) {
 }
 
 @Composable
-private fun EpisodeItem(row: EpisodeRow, onClick: () -> Unit) {
+private fun EpisodeItem(row: EpisodeRow, onClick: () -> Unit, onToggleWatched: () -> Unit = {}) {
     ElevatedCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -708,16 +734,22 @@ private fun EpisodeItem(row: EpisodeRow, onClick: () -> Unit) {
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
                     )
-                    row.watched -> Text(
-                        "✓",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
                     row.inProgress -> Text(
                         "RESUME",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                IconButton(onClick = onToggleWatched) {
+                    Icon(
+                        painterResource(R.drawable.ic_check),
+                        contentDescription = if (row.watched) "Mark unwatched" else "Mark watched",
+                        tint = if (row.watched) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                        },
                     )
                 }
             }
@@ -770,11 +802,14 @@ fun ContinueScreen(vm: LibraryViewModel) {
         Text("Continue", style = MaterialTheme.typography.headlineSmall)
         when (val s = state) {
             ContinueUiState.Loading -> CircularProgressIndicator()
-            ContinueUiState.Empty -> Text(
-                "Nothing in progress yet",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            ContinueUiState.Empty -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Nothing in progress yet", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "Episodes you start but don't finish show up here, with the exact second you stopped.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             is ContinueUiState.Item -> {
                 val item = s.item
                 val ctx = LocalContext.current

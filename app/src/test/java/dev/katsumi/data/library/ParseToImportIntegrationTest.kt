@@ -13,6 +13,7 @@ import dev.katsumi.data.db.MatchOverrideEntity
 import dev.katsumi.data.db.ProgressEntity
 import dev.katsumi.data.db.ShowCardRow
 import dev.katsumi.data.db.ShowEntity
+import dev.katsumi.data.db.StatsRow
 import dev.katsumi.data.match.MatchOutcome
 import dev.katsumi.data.match.MatchResolver
 import dev.katsumi.data.match.Matcher
@@ -105,6 +106,7 @@ class ParseToImportIntegrationTest {
         override suspend fun progressForMedia(mediaId: Long): List<ProgressEntity> = TODO()
         override fun observeProgressForMedia(mediaId: Long): Flow<List<ProgressEntity>> = TODO()
         override fun observeContinueRow(): Flow<ContinueRow?> = TODO()
+        override fun observeStats(): Flow<StatsRow> = TODO()
     }
 
     private fun <T> withParser(block: (Parsium) -> T): T {

@@ -173,6 +173,15 @@ jobs:
         run: |
           set -euo pipefail
           NOTES="Katsumi ${TAG#v} — built from ${GITHUB_SHA}. Asset: ${ASSET} (sha256 in ${ASSET}.sha256)."
+          # Append this tag's section from CHANGELOG.md, when there is one.
+          if [ -f CHANGELOG.md ]; then
+            SECTION="$(awk -v head="## $TAG" '$0==head{f=1;next} /^## /{f=0} f' CHANGELOG.md)"
+            if [ -n "$SECTION" ]; then
+              NOTES="$NOTES
+
+$SECTION"
+            fi
+          fi
           STATE="$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || echo missing)"
           case "$STATE" in
             true)

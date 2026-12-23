@@ -24,7 +24,7 @@ data class MatchCandidate(
 )
 
 /** Why a file is in the review queue (mirrors MatchOutcome.Review.Reason). */
-enum class ReviewReason { AMBIGUOUS, NO_RESULTS, SEARCH_FAILED }
+enum class ReviewReason { AMBIGUOUS, NO_RESULTS, SEARCH_FAILED, LOCAL_ONLY }
 
 /** One unmatched scanned file waiting for the user's pick. */
 data class ReviewItem(
@@ -120,6 +120,15 @@ data class ContinueItem(
     val fileName: String? = null,
     val fileUri: String? = null,
     val updatedAt: Long = 0L,
+)
+
+/** Totals for Settings -> Statistics, from the local progress table. */
+data class LibraryStats(
+    val shows: Int = 0,
+    val watchedEpisodes: Int = 0,
+    val inProgressEpisodes: Int = 0,
+    /** Summed runtime of watched episodes (only where the duration is known). */
+    val watchedMs: Long = 0L,
 )
 
 /** Counts for the library header, the review footer and Settings -> Library. */

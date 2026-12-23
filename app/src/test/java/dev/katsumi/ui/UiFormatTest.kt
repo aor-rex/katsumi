@@ -82,6 +82,22 @@ class UiFormatTest {
     }
 
     @Test
+    fun F8_parseLineShowsNonDefaultSeason() {
+        assertEquals(
+            "parsed: title \"Vinland Saga\" · S2 · ep 1 · 1080p · 91% confident",
+            UiFormat.parseLine(item(title = "Vinland Saga", episode = 1, confidencePercent = 91).copy(season = 2)),
+        )
+    }
+
+    @Test
+    fun F9_durationFormatsWatchedTime() {
+        assertEquals("0m", UiFormat.duration(0))
+        assertEquals("12m", UiFormat.duration(12 * 60_000L))
+        assertEquals("1h 2m", UiFormat.duration(62 * 60_000L))
+        assertEquals("3h 42m", UiFormat.duration((3 * 60 + 42) * 60_000L))
+    }
+
+    @Test
     fun F7_pluralKeepsSingularNouns() {
         assertEquals("show", plural(1, "show"))
         assertEquals("shows", plural(2, "show"))

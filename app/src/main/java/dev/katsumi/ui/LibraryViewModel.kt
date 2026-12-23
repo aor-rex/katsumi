@@ -5,19 +5,25 @@ import android.content.pm.ApplicationInfo
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import dev.katsumi.data.AppearancePrefs
 import dev.katsumi.data.MediaFile
+import dev.katsumi.data.PlayerPrefs
 import dev.katsumi.data.Scanner
 import dev.katsumi.data.SettingsRepository
+import dev.katsumi.data.ThemeMode
 import dev.katsumi.data.anilist.AniListClient
 import dev.katsumi.data.anilist.AniListOAuth
 import dev.katsumi.data.anilist.AniListSyncApi
 import dev.katsumi.data.anilist.AniListTracker
 import dev.katsumi.data.anilist.ApiResult
+import dev.katsumi.data.changelog.ChangelogEntry
+import dev.katsumi.data.changelog.ChangelogRepository
 import dev.katsumi.data.db.KatsumiDatabase
 import dev.katsumi.data.details.ShowDetailsRepository
 import dev.katsumi.data.episodes.EpisodeSynopsisFiller
 import dev.katsumi.data.kitsu.KitsuClient
 import dev.katsumi.data.library.LibraryRepository
+import dev.katsumi.data.library.LibraryStats
 import dev.katsumi.data.library.RoomLibraryRepository
 import dev.katsumi.data.library.ScannedFile
 import dev.katsumi.data.match.MatchResolver
@@ -77,6 +83,19 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     private val db = KatsumiDatabase.get(app)
     private val dao = db.libraryDao()
+
+    /** Local-only library switch: no AniList/Kitsu calls anywhere when true. */
+    val localOnly: StateFlow<Boolean> =
+        settings.localOnly.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /** Settings -> Appearance (theme, Material You, AMOLED). */
+    val appearance: StateFlow<AppearancePrefs> =
+        settings.appearance.stateIn(viewModelScope, SharingStarted.Eagerly, AppearancePrefs())
+
+    /** Settings -> Playback + Subtitles, applied by the player. */
+    val playerPrefs: StateFlow<PlayerPrefs> =
+        settings.playerPrefs.stateIn(viewModelScope, SharingStarted.Eagerly, PlayerPrefs())
+
     private val overrides = OverrideStore(dao)
     /** Server−device clock offset learned from AniList HTTP Date headers (QA follow-up 4). */
     private val syncClock = SyncClock()
@@ -85,23 +104,31 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     private val syncApi: AniListSyncApi = client
     private val seeder = AniListSeeder(dao)
     private val matcher = Matcher()
-    private val detailsRepo = ShowDetailsRepository(dao, client)
+    private val detailsRepo = ShowDetailsRepository(dao, client, enabled = { !localOnly.value })
     /** Keyless secondary source for per-episode synopses (AniList has none). */
-    private val synopsisFiller = EpisodeSynopsisFiller(dao, KitsuClient())
+    private val synopsisFiller = EpisodeSynopsisFiller(dao, KitsuClient(), enabled = { !localOnly.value })
     private val twoWay = TwoWaySyncer(dao, db.outboxDao(), serverOffsetMs = { syncClock.offsetMs })
     private val repuller = ListRepuller(syncApi, seeder, twoWay)
     val repository: LibraryRepository = RoomLibraryRepository(
         dao = dao,
         overrides = overrides,
-        importer = ScanImporter(dao, MatchResolver(overrides, tracker, matcher, relations = client)),
+        importer = ScanImporter(
+            dao,
+            MatchResolver(overrides, tracker, matcher, relations = client, localOnly = { localOnly.value }),
+        ),
         tracker = tracker,
         matcher = matcher,
         details = detailsRepo,
         synopses = synopsisFiller,
+        outboxDao = db.outboxDao(),
     )
 
+    /** Settings -> Statistics totals. */
+    val stats: StateFlow<LibraryStats> =
+        repository.observeStats().stateIn(viewModelScope, SharingStarted.Eagerly, LibraryStats())
+
     val library = LibraryController(repository, viewModelScope)
-    val review = ReviewQueueController(repository, viewModelScope)
+    val review = ReviewQueueController(repository, viewModelScope, localOnly = { localOnly.value })
     val continueWatching = ContinueController(repository, viewModelScope)
 
     // ---------------------------------------------------------------- Wave 4
@@ -149,6 +176,26 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         },
     )
 
+    // -------------------------------------------------------- What's new
+    private val changelog = ChangelogRepository(app)
+    private val _whatsNew = MutableStateFlow<ChangelogEntry?>(null)
+
+    /** Set once after an update (never on a first install); About can reopen it. */
+    val whatsNew: StateFlow<ChangelogEntry?> = _whatsNew.asStateFlow()
+
+    private fun currentVersion(): String? = runCatching {
+        getApplication<Application>().packageManager
+            .getPackageInfo(getApplication<Application>().packageName, 0).versionName
+    }.getOrNull()
+
+    fun dismissWhatsNew() {
+        _whatsNew.value = null
+    }
+
+    fun openWhatsNew() {
+        viewModelScope.launch { _whatsNew.value = currentVersion()?.let { changelog.entryFor(it) } }
+    }
+
     private val detailControllers = mutableMapOf<Long, ShowDetailController>()
 
     /** One detail controller per show, reused across navigations. */
@@ -189,6 +236,16 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
             settings.pendingUpdate.collect { info -> if (info != null) updateController.showAvailable(info) }
         }
         updateController.checkNow(visible = false)
+        // Changelog: show this version's notes once after an update. A first
+        // install only records the version (no dialog for a brand-new user).
+        viewModelScope.launch {
+            val version = currentVersion() ?: return@launch
+            val lastSeen = settings.lastSeenVersion.first()
+            runCatching { settings.setLastSeenVersion(version) }
+            if (lastSeen != null && lastSeen != version) {
+                _whatsNew.value = changelog.entryFor(version)
+            }
+        }
         // Wave 5: re-pull the AniList list at app open when signed in; silent
         // when offline or on failure (local data is never touched on failure).
         // QA follow-up: a plaintext token from an older build is encrypted in
@@ -277,6 +334,10 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         // Off the main thread: seeding/matching touches many Room rows.
         viewModelScope.launch(Dispatchers.IO) {
             try {
+                if (localOnly.value) {
+                    authMessage.value = "Local-only library is on"
+                    return@launch
+                }
                 val token = settings.anilistToken.first()
                 if (token.isNullOrBlank()) {
                     authMessage.value = "Sign in with AniList first"
@@ -319,6 +380,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
      * AniList answered; offline/failure is silent and leaves Room untouched.
      */
     private suspend fun repullSilently(): Boolean {
+        if (localOnly.value) return false
         return try {
             val token = settings.anilistToken.first()?.takeIf { it.isNotBlank() } ?: return false
             val viewerId = viewerIdFor(token) ?: return false
@@ -386,6 +448,46 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setIncludePrereleases(enabled: Boolean) {
         viewModelScope.launch { settings.setIncludePrereleases(enabled) }
+    }
+
+    fun setLocalOnly(enabled: Boolean) {
+        viewModelScope.launch { settings.setLocalOnly(enabled) }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch { settings.setThemeMode(mode) }
+    }
+
+    fun setDynamicColor(enabled: Boolean) {
+        viewModelScope.launch { settings.setDynamicColor(enabled) }
+    }
+
+    fun setAmoled(enabled: Boolean) {
+        viewModelScope.launch { settings.setAmoled(enabled) }
+    }
+
+    fun setAutoHideMs(ms: Long) {
+        viewModelScope.launch { settings.setAutoHideMs(ms) }
+    }
+
+    fun setSeekStepMs(ms: Long) {
+        viewModelScope.launch { settings.setSeekStepMs(ms) }
+    }
+
+    fun setHoldFor2x(enabled: Boolean) {
+        viewModelScope.launch { settings.setHoldFor2x(enabled) }
+    }
+
+    fun setSubtitleSize(percent: Int) {
+        viewModelScope.launch { settings.setSubtitleSize(percent) }
+    }
+
+    fun setSubtitlePosition(position: Int) {
+        viewModelScope.launch { settings.setSubtitlePosition(position) }
+    }
+
+    fun setSubtitleBackground(style: String) {
+        viewModelScope.launch { settings.setSubtitleBackground(style) }
     }
 
     fun checkUpdates() {
