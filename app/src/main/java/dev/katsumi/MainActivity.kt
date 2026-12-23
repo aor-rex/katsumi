@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -42,6 +43,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -168,6 +170,24 @@ class MainActivity : ComponentActivity() {
                             3 -> SettingsScreen(vm, debuggable)
                         }
                     }
+                }
+                // "What's new" after an update (once per version), or from About.
+                val whatsNew by vm.whatsNew.collectAsStateWithLifecycle()
+                whatsNew?.let { entry ->
+                    AlertDialog(
+                        onDismissRequest = vm::dismissWhatsNew,
+                        title = { Text("What's new in ${entry.version}") },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                entry.items.forEach { item ->
+                                    Text("•  $item", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = vm::dismissWhatsNew) { Text("Got it") }
+                        },
+                    )
                 }
             }
         }
@@ -532,6 +552,7 @@ private fun SettingsAboutPage(vm: LibraryViewModel, onBack: () -> Unit) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Katsumi", style = MaterialTheme.typography.titleLarge)
             Text("Version $version", style = MaterialTheme.typography.bodyMedium)
+            TextButton(onClick = { vm.openWhatsNew() }) { Text("What's new") }
             Spacer(Modifier.height(8.dp))
             Text("Updates", style = MaterialTheme.typography.titleMedium)
             Row(verticalAlignment = Alignment.CenterVertically) {

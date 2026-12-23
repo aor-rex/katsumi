@@ -39,6 +39,9 @@ private val INCLUDE_PRERELEASES = booleanPreferencesKey("include_prereleases")
 /** Local-only library: no AniList/Kitsu calls (matching, sync, details, search). */
 private val LOCAL_ONLY = booleanPreferencesKey("local_only")
 
+/** The version whose "what's new" was already shown (or the first install). */
+private val LAST_SEEN_VERSION = stringPreferencesKey("last_seen_version")
+
 // Appearance
 private val THEME_MODE = stringPreferencesKey("theme_mode")
 private val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
@@ -111,6 +114,9 @@ class SettingsRepository(
 
     /** When true the library never talks to AniList or Kitsu. */
     val localOnly: Flow<Boolean> = data.map { it[LOCAL_ONLY] ?: false }
+
+    /** Version whose changelog was already shown; null before the first launch. */
+    val lastSeenVersion: Flow<String?> = data.map { it[LAST_SEEN_VERSION] }
 
     val appearance: Flow<AppearancePrefs> = data.map { prefs ->
         AppearancePrefs(
@@ -227,6 +233,10 @@ class SettingsRepository(
 
     suspend fun setLocalOnly(enabled: Boolean) {
         ds.edit { it[LOCAL_ONLY] = enabled }
+    }
+
+    suspend fun setLastSeenVersion(version: String) {
+        ds.edit { it[LAST_SEEN_VERSION] = version }
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {

@@ -16,6 +16,8 @@ import dev.katsumi.data.anilist.AniListOAuth
 import dev.katsumi.data.anilist.AniListSyncApi
 import dev.katsumi.data.anilist.AniListTracker
 import dev.katsumi.data.anilist.ApiResult
+import dev.katsumi.data.changelog.ChangelogEntry
+import dev.katsumi.data.changelog.ChangelogRepository
 import dev.katsumi.data.db.KatsumiDatabase
 import dev.katsumi.data.details.ShowDetailsRepository
 import dev.katsumi.data.episodes.EpisodeSynopsisFiller
@@ -174,6 +176,26 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         },
     )
 
+    // -------------------------------------------------------- What's new
+    private val changelog = ChangelogRepository(app)
+    private val _whatsNew = MutableStateFlow<ChangelogEntry?>(null)
+
+    /** Set once after an update (never on a first install); About can reopen it. */
+    val whatsNew: StateFlow<ChangelogEntry?> = _whatsNew.asStateFlow()
+
+    private fun currentVersion(): String? = runCatching {
+        getApplication<Application>().packageManager
+            .getPackageInfo(getApplication<Application>().packageName, 0).versionName
+    }.getOrNull()
+
+    fun dismissWhatsNew() {
+        _whatsNew.value = null
+    }
+
+    fun openWhatsNew() {
+        viewModelScope.launch { _whatsNew.value = currentVersion()?.let { changelog.entryFor(it) } }
+    }
+
     private val detailControllers = mutableMapOf<Long, ShowDetailController>()
 
     /** One detail controller per show, reused across navigations. */
@@ -214,6 +236,16 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
             settings.pendingUpdate.collect { info -> if (info != null) updateController.showAvailable(info) }
         }
         updateController.checkNow(visible = false)
+        // Changelog: show this version's notes once after an update. A first
+        // install only records the version (no dialog for a brand-new user).
+        viewModelScope.launch {
+            val version = currentVersion() ?: return@launch
+            val lastSeen = settings.lastSeenVersion.first()
+            runCatching { settings.setLastSeenVersion(version) }
+            if (lastSeen != null && lastSeen != version) {
+                _whatsNew.value = changelog.entryFor(version)
+            }
+        }
         // Wave 5: re-pull the AniList list at app open when signed in; silent
         // when offline or on failure (local data is never touched on failure).
         // QA follow-up: a plaintext token from an older build is encrypted in

@@ -94,6 +94,9 @@ class SettingsRepositoryTest {
         repo.setSubtitleSize(150)
         repo.setSubtitlePosition(50)
         repo.setSubtitleBackground("background-box")
+        assertNull(repo.lastSeenVersion.first())
+        repo.setLastSeenVersion("0.2.0-alpha")
+        assertEquals("0.2.0-alpha", repo.lastSeenVersion.first())
 
         assertEquals(AppearancePrefs(ThemeMode.LIGHT, dynamicColor = false, amoled = true), repo.appearance.first())
         assertEquals(
